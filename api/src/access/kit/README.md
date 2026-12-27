@@ -1,0 +1,1 @@
+AccessLobby's own sign-in kit, copied unchanged from `packages/node-kit` of WB-DevWorld/AccessLobby 0.3 at `f67bfaa` (26 December 2026), by way of Complicated-Storefront. It is not on npm. Do not edit it here: copy a newer version over it, then run the tests. `../session.ts` fits it to this application.

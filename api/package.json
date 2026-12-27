@@ -1,0 +1,36 @@
+{
+  "name": "data-platform-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && mkdir -p dist/access/kit && cp src/access/kit/index.mjs dist/access/kit/",
+    "typecheck": "tsc --noEmit",
+    "migrate": "node dist/base/migrate.js",
+    "start": "node dist/main.js",
+    "worker": "node dist/worker.js",
+    "load-folder": "node dist/load-folder.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/platform-express": "12.7.6",
+    "csv-parse": "7.0.3",
+    "express": "5.3.0",
+    "jose": "6.3.1",
+    "pg": "8.23.1",
+    "read-excel-file": "9.3.32",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "write-excel-file": "4.1.23",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/pg": "8.23.1",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

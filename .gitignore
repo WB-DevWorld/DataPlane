@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.next/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+# Business data never belongs in this folder: load it through the application.
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.parquet
+*.dump
+*.sql.gz
+*.pem
