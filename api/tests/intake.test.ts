@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { check } from "../src/intake/records.js"
 import { isInner, network } from "../src/intake/network.js"
 import { fill, start, type Started } from "./start.js"
 
@@ -33,6 +34,9 @@ it("doesn't guess what 03/04 means, nor take an old number for a new sale, nor s
   expect((await s.db.query("select day from facts.orders where number = '400'"))[0]).toEqual({ day: "2026-04-03" })
   expect((await s.upload(source, "b.csv", `${ORDERS}100,2026-05-01 10:00:00,completed,pos,5\n`, "orders")).run).toMatchObject({ state: "failed" })
   expect((await s.upload(source, "c.csv", "number,placed_at,status,channel,total,buyer\n401,2026-04-03,completed,pos,1,+233241234567\n", "orders")).run).toMatchObject({ refused: 1 })
+})
+it("knows a comma inside a category's name, as WooCommerce writes it", () => {
+  expect(check("products", [{ line: 1, row: { number: "1", name: "x", categories: "Tools, Care\\, Parts & More, Home > Lights" } }], { currency: "GHS", counted: [] }).clean[0]!.row.categories).toEqual(["Tools", "Care, Parts & More", "Home > Lights"])
 })
 it("refuses files that are none", async () => {
   for (const [name, content] of [["x.exe", "MZ"], ["empty.csv", ""], ["x.xlsx", "no zip"], ["x.json", "{"]] as const) expect((await s.upload(source, name, content)).up.status, name).toBe(400)

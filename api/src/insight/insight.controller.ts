@@ -8,7 +8,7 @@ import { Database } from "../base/database.js"
 import { refuse, Shape } from "../base/refuse.js"
 import { csv, excel } from "./download.js"
 import { findings } from "./findings.js"
-import { type Asked, type Look, look, LookShape, told } from "./look.js"
+import { addDays, type Asked, type Look, look, LookShape, told } from "./look.js"
 import { product, PRODUCT_SHOW, PRODUCT_SORTS, products, ranking, together } from "./products.js"
 import { BY, by, order, orders, overTime, summary } from "./sales.js"
 import { CHANCES, pages, SEARCH_SORTS, summary as searchSummary, visits, words } from "./search.js"
@@ -57,6 +57,15 @@ export class InsightController {
   @Needs("search.see") @Get("search") search(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, searchSummary) }
   @Needs("search.see") @Get("visits") visits(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, visits) }
   @Needs("products.see") @Get("findings") findings(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, (tx, l) => findings(tx, l, me)) }
+  /** Uptime, load, threats and other figures over time. Which kinds a person sees is decided by Postgres. */
+  @AnyPerson() @Get("measures") measures(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) {
+    return this.answer(me, a, async (tx) => {
+      // These run up to today, not to the newest sale.
+      const to = a.to ?? new Date().toISOString().slice(0, 10), from = a.from ?? addDays(to, 1 - (typeof a.last === "number" ? a.last : 30))
+      return { from, to, lines: await tx.query(`select name, about, kind, max(unit) as unit, (array_agg(value order by at desc))[1] as newest, max(at) as at, min(value) as least, max(value) as most, jsonb_agg(jsonb_build_object('at', at, 'value', value) order by at) as points
+        from (select *, row_number() over (partition by name, about order by at desc) as nth from facts.measures where at >= $1::date and at < $2::date + 1) x where nth <= 750 group by 1, 2, 3 order by 3, 1, 2 limit 200`, [from, to]) }
+    })
+  }
   /** How old the figures are, for everybody. Names of sources and their faults are only for those who look after them. */
   @AnyPerson() @Get("freshness") freshness(@Me() me: Person) {
     return this.db.query(`select d.record, max(d.last_good_at) as fetched, max(d.data_until) as until, bool_or(d.every_minutes is not null and d.active) as renews from intake.datasets d where ($1 or d.record not in ('orders', 'order_lines', 'refunds', 'refund_lines', 'costs')) group by 1 order by 1`, [me.rights.has("sales.units")])

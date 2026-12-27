@@ -6,7 +6,7 @@ import { refuse } from "../base/refuse.js"
 /** The one bar of filters above every screen. Every question of the insight area starts from it. */
 const day = z.iso.date()
 export const LookShape = z.object({
-  channel: z.enum(["all", "till", "online"]).default("all"), from: day.optional(), to: day.optional(), compare: z.enum(["before", "year", "none"]).default("before"),
+  channel: z.enum(["all", "till", "online"]).default("all"), from: day.optional(), to: day.optional(), /** Instead of dates: so many days, or the month or year, up to the newest data. A saved view with it moves along. */ last: z.union([z.enum(["month", "year", "all"]), z.coerce.number().int().min(1).max(3650)]).optional(), compare: z.enum(["before", "year", "none"]).default("before"),
   category: z.string().max(200).optional(), brand: z.string().max(200).optional(), payment: z.string().max(200).optional(), place: z.string().max(200).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).default("GHS"),
 })
@@ -26,18 +26,18 @@ export async function look<T>(db: Database, person: Person, asked: Asked, work: 
   const channels = asked.channel === "all" ? may : may.filter((c) => c === asked.channel), reach = reachOf(person, channels)
   return db.read(reach, async (tx) => {
     // Somebody without sales rights must not learn from the dates when the last sale was.
-    const [{ newest } = { newest: null }] = await tx.query<{ newest: string | null }>(reach.sales === "none" ? "select max(last_day) as newest from facts.search_totals" : `select max(day) as newest from ${reach.sales === "money" ? "facts.orders where counted" : "facts.units"}`)
-    const to = asked.to ?? (asked.from && (!newest || asked.from > newest) ? asked.from : newest ?? new Date().toISOString().slice(0, 10)), from = asked.from ?? addDays(to, -89)
+    const [{ newest, oldest } = { newest: null, oldest: null }] = await tx.query<{ newest: string | null; oldest: string | null }>(reach.sales === "none" ? "select max(last_day) as newest, min(first_day) as oldest from facts.search_totals" : `select max(day) as newest, min(day) as oldest from ${reach.sales === "money" ? "facts.orders where counted" : "facts.units"}`)
+    const to = asked.to ?? (asked.from && (!newest || asked.from > newest) ? asked.from : newest ?? new Date().toISOString().slice(0, 10)), from = asked.from ?? (asked.last === "all" ? oldest ?? to : asked.last === "month" ? `${to.slice(0, 7)}-01` : asked.last === "year" ? `${to.slice(0, 4)}-01-01` : addDays(to, 1 - (asked.last ?? 90)))
     if (from > to) refuse("The first day must come before the last day.")
     const days = daysIn({ from, to })
     if (days > 366 * 10) refuse("Choose at most ten years.")
     const before = asked.compare === "none" ? null : asked.compare === "year" ? { from: yearBack(from), to: yearBack(to) } : { from: addDays(from, -days), to: addDays(from, -1) }
-    return work(tx, { ...asked, from, to, days, before, reach, channels, usual: !asked.from && !asked.to, newest })
+    return work(tx, { ...asked, from, to, days, before, reach, channels, usual: !asked.from && !asked.to && !asked.last, newest })
   })
 }
 /** What every answer says about itself, so that a figure never stands without its filters. */
 export const told = (l: Look) => ({ channel: l.channel, channels: l.channels, from: l.from, to: l.to, days: l.days, before: l.before, compare: l.compare, currency: l.currency, usual: l.usual, newest: l.newest,
-  category: l.category ?? null, brand: l.brand ?? null, payment: l.payment ?? null, place: l.place ?? null })
+  last: l.last ?? null, category: l.category ?? null, brand: l.brand ?? null, payment: l.payment ?? null, place: l.place ?? null })
 
 /** Collects values for a statement: `$${n(value)}`. */
 export function values() { const all: unknown[] = []; return { all, $: (v: unknown) => `$${all.push(v)}` } }

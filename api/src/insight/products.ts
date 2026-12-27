@@ -11,14 +11,14 @@ const SORTS = {
 } as const
 export type ProductSort = keyof typeof SORTS
 export const PRODUCT_SORTS = Object.keys(SORTS) as ProductSort[]
-/** reorder: sells, and lasts less than three weeks. wanted: out, but sold in this time. resting: in stock, nothing sold in this time. sought: 100 clicks or more, nothing sold in this time. */
-export const PRODUCT_SHOW = ["all", "sold", "unsold", "reorder", "wanted", "resting", "sought", "nocost"] as const
-export type ProductsAsked = { q?: string | undefined; sort?: ProductSort | undefined; show?: (typeof PRODUCT_SHOW)[number] | undefined; page: number; size: number }
+/** reorder: sells, and lasts less than three weeks. wanted: out, but sold in this time. resting: in stock, nothing sold in this time. zero: shown as in stock, none counted. sought: 100 clicks or more, nothing sold in this time. */
+export const PRODUCT_SHOW = ["all", "sold", "unsold", "reorder", "wanted", "resting", "sought", "nocost", "zero"] as const
+export type ProductsAsked = { q?: string | undefined; sort?: ProductSort | undefined; show?: (typeof PRODUCT_SHOW)[number] | undefined; page: number; size: number; /** Adds `fits`: every selection of PRODUCT_SHOW that the product is in. For findings, which need them all at once. */ fits?: boolean }
 
 export async function products(tx: Tx, l: Look, a: ProductsAsked, me: Person) {
   const v = values(), has = me.rights, units = l.reach.sales !== "none", money = l.reach.sales === "money", stock = has.has("stock.see"), costs = has.has("costs.see")
   const sort = a.sort ?? (money ? "gross" : units ? "units" : "clicks"), show = a.show ?? "all"
-  if (!units && (["gross", "units", "growth", "decline", "last", "oldest", "left", "place"].includes(sort) || ["sold", "unsold", "reorder", "wanted", "resting", "sought"].includes(show)) || !money && sort === "gross" || !stock && (["stock", "left"].includes(sort) || ["reorder", "wanted", "resting"].includes(show)) || !costs && show === "nocost") refuse("Your role doesn't include this order or selection.", 403)
+  if (!units && (["gross", "units", "growth", "decline", "last", "oldest", "left", "place"].includes(sort) || ["sold", "unsold", "reorder", "wanted", "resting", "sought"].includes(show)) || !money && sort === "gross" || !stock && (["stock", "left"].includes(sort) || ["reorder", "wanted", "resting", "zero"].includes(show)) || !costs && show === "nocost") refuse("Your role doesn't include this order or selection.", 403)
   const from = money ? "facts.order_lines" : "facts.units", counted = money ? `counted and currency = ${v.$(l.currency)} and` : "", clicks = await perProduct(tx, l, v.$)
   const sold = (r: { from: string; to: string }) => `select product_id, sum(quantity) as units, ${money ? "sum(total)" : "null::numeric"} as gross, count(distinct order_id)::int as orders from ${from} where ${counted} day between ${v.$(r.from)} and ${v.$(r.to)} group by 1`
   const nothing = "select null::bigint as product_id, null::numeric as units, null::numeric as gross, null::int as orders where false"
@@ -26,7 +26,7 @@ export async function products(tx: Tx, l: Look, a: ProductsAsked, me: Person) {
   if (q) { const like = v.$(`%${q.replace(/[%_\\]/g, "\\$&")}%`), same = v.$(q.toLowerCase()); where.push(`(p.name ilike ${like} or lower(p.sku) = ${same} or p.number = ${same} or exists (select from facts.products c where c.parent_id = p.id and (lower(c.sku) = ${same} or c.number = ${same})))`) }
   if (l.category) where.push(`p.id in (select product_id from facts.product_categories where category = ${v.$(l.category)})`)
   if (l.brand) where.push(`p.brand = ${v.$(l.brand)}`)
-  const pick = { all: "true", sold: "units > 0", unsold: "coalesce(units, 0) = 0", reorder: "units > 0 and stock > 0 and days_left < 21", wanted: "units > 0 and stock_state = 'out'", resting: "coalesce(units, 0) = 0 and stock > 0", sought: "coalesce(units, 0) = 0 and clicks >= 100", nocost: "cost is null" }[show]
+  const picks = { all: "true", sold: "units > 0", unsold: "coalesce(units, 0) = 0", reorder: "units > 0 and stock > 0 and days_left < 21", wanted: "units > 0 and stock_state = 'out'", resting: "coalesce(units, 0) = 0 and stock > 0", sought: "coalesce(units, 0) = 0 and clicks >= 100", nocost: "cost is null", zero: "stock_state = 'in' and stock <= 0" }
   const rows = await tx.query<Record<string, unknown> & { whole: number }>(`with sold as (${units ? sold(l) : nothing}), was as (${units && l.before ? sold(l.before) : nothing}), clicked as (${clicks.sql}),
       last as (${units ? `select product_id, max(day) as last_sale from ${from} ${money ? "where counted" : ""} group by 1` : "select null::bigint as product_id, null::date as last_sale where false"}),
       -- A product with choices has what its choices have.
@@ -39,7 +39,7 @@ export async function products(tx: Tx, l: Look, a: ProductsAsked, me: Person) {
         from facts.products p left join sold on sold.product_id = p.id left join was on was.product_id = p.id left join last on last.product_id = p.id left join clicked on clicked.product_id = p.id left join kept on kept.product_id = p.id
           left join facts.rankings k on k.current ${units ? "left join (select ranking_id, product_id, place, part from facts.ranked) r" : "left join (select ranking_id, product_id from facts.ranked) r"} on r.ranking_id = k.id and r.product_id = p.id where ${where.join(" and ")}),
       y as (select x.*, case when units > 0 and stock >= 0 then round(stock / (units / ${v.$(l.days)}::numeric)) end as days_left from x)
-    select *, count(*) over ()::int as whole from y where ${pick} order by ${SORTS[sort]}, id limit ${v.$(a.size)} offset ${v.$((a.page - 1) * a.size)}`, v.all)
+    select *, ${a.fits ? `array_remove(array[${Object.entries(picks).map(([k, is]) => `case when ${is} then '${k}' end`).join(", ")}], null) as fits,` : ""} count(*) over ()::int as whole from y where ${picks[show]} order by ${SORTS[sort]}, id limit ${v.$(a.size)} offset ${v.$((a.page - 1) * a.size)}`, v.all)
   return { search: clicks.set, whole: rows[0]?.whole ?? 0, sort, show, rows: rows.map(({ whole: _, stock: s, days_left, cost, ...r }) => ({ ...r, ...(stock ? { stock: s, days_left } : {}), ...(costs ? { cost } : {}) })) }
 }
 

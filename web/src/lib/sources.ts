@@ -1,0 +1,10 @@
+export type Setting = { name: string; label: string; help?: string; type: "text" | "address" | "secret" | "choice" | "number" | "long text"; choices?: { value: string; label: string }[]; needed?: boolean; usual?: string }
+export type Kind = { kind: string; name: string; about: string; group: string; settings: Setting[]; offers: { name: string; label: string; everyMinutes: number | null; delay?: string; after?: string[] }[]; shop: boolean }
+export type Dataset = { name: string; record: string; active: boolean; every_minutes: number | null; next_at: string | null; last_good_at: string | null; data_until: string | null; run: number | null; state: string | null; words: string | null; received: number; fresh: number; changed: number; same: number; refused: number; freshness: "fresh" | "late" | "snapshot" | "never" }
+export type Source = { id: number; kind: string; kindName: string; name: string; shop: string | null; active: boolean; has_key: boolean; datasets: Dataset[] }
+export type Run = { id: number; source_id: number; source: string; dataset: string; record: string; why: string; state: string; attempt: number; created_at: string; ended_at: string | null; received: number; fresh: number; changed: number; same: number; refused: number; words: string | null; person: string | null; file: string | null }
+export type RecordKind = { id: string; name: string; key: string[]; fields: { name: string; about: string; type: string; needed: boolean }[] }
+export const FRESH = { fresh: ["good", "Up to date"], late: ["bad", "Late"], snapshot: ["plain", "Loaded by hand"], never: ["warn", "Nothing yet"] } as const
+export const STATE: Record<string, readonly ["good" | "warn" | "bad" | "plain", string]> = { waiting: ["plain", "Waiting"], running: ["plain", "Running"], done: ["good", "Done"], partly: ["warn", "Some rows refused"], failed: ["bad", "Failed"] }
+export const WHY: Record<string, string> = { hand: "By hand", schedule: "By itself", call: "By another system", upload: "File" }
+export const EVERY = [["", "Only by hand"], ["15", "Every 15 minutes"], ["60", "Every hour"], ["360", "Every 6 hours"], ["1440", "Every day"], ["10080", "Every week"]] as const

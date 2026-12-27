@@ -89,7 +89,7 @@ export function readValue(field: Field, given: unknown, reading: Pick<Reading, "
   const x = String(given).trim()
   if (field.type === "text") return x === "" ? null : x.slice(0, 4000)
   if (EMPTY.has(x.toLowerCase())) return null
-  if (field.type === "list") return x.split(/\s*[|,]\s*/).map((s) => s.trim()).filter(Boolean)
+  if (field.type === "list") return x.split(/\s*(?<!\\)[|,]\s*/).map((s) => s.replace(/\\([|,])/g, "$1").trim()).filter(Boolean)
   if (field.type === "yesno") { if (/^(1|yes|true|y)$/i.test(x)) return true; if (/^(0|no|false|n)$/i.test(x)) return false; throw new Error("is neither yes nor no") }
   if (field.type === "number" || field.type === "whole") {
     const n = Number(x.replace(/%$/, "").replace(/^(GH[S₵]|US\$|[$€£₵])\s*/i, "").replace(/,(?=\d{3}(\D|$))/g, ""))
