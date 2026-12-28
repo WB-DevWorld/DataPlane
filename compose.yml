@@ -12,7 +12,7 @@ services:
     mem_limit: 1g
     logging: *logs
   api:
-    image: ghcr.io/wb-devworld/dataplane-api@sha256:caa5a4d4cc50cc034cd825ae7d350f096044d2f22f170fcc16e758f9a877cfa1
+    image: ghcr.io/wb-devworld/dataplane-api@sha256:42bb0a1d66cdf46c86e0b42bea1a93f56b65b4175999bc6391b0587a458df495
     restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
     environment:
@@ -31,7 +31,7 @@ services:
       NOT_GOODS: ${NOT_GOODS:-}
       WORKER: inside
       NODE_OPTIONS: --max-old-space-size=1024
-    networks: [inside, out]
+    networks: { inside: { aliases: [data-platform-api] }, out: {} }
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -40,10 +40,10 @@ services:
     mem_limit: 1536m
     logging: *logs
   data-platform-web:
-    image: ghcr.io/wb-devworld/dataplane-web@sha256:849d33005ccf63598ebfa9f4af88c9dcd4428add94cee34aec923406013b4260
+    image: ghcr.io/wb-devworld/dataplane-web@sha256:5ffede46fdfdb06a69f7f75c31db73fb0ebf8aad1def9186ca34c04cb16aacb2
     restart: unless-stopped
     depends_on: { api: { condition: service_healthy } }
-    environment: { API_URL: "http://api:4100" }
+    environment: { API_URL: "http://data-platform-api:4100" }
     networks: [inside, out, dokploy-network]
     labels:
       - "traefik.enable=true"
