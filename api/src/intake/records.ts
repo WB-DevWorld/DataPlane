@@ -57,7 +57,7 @@ export const RECORDS = {
   visits: { name: "Website visits", key: ["day", "country", "device", "came_from"], fields: {
     day: date("The day", ["date_utc", "date"], true), country: text("Country"), device: text("Device", ["device_type"]), came_from: text("Where they came from", ["referrer_kind", "referrer"]), visits: whole("Visits", ["sessions"], true), visitors: whole("Visitors"), views: whole("Page views", ["pageviews"]) } },
   measures: { name: "Other figures over time", key: ["name", "at", "about"], fields: {
-    name: text("What is measured", ["metric"], true), at: time("When", ["date", "time", "timestamp"], true), about: text("Which server, site or part", ["label"]), value: num("Value", [], true), unit: text("Unit"), kind: text("business, money, system or security: decides who may see it") } },
+    name: text("What is measured", ["metric"], true), at: time("When", ["date", "time", "timestamp"], true), about: text("Which server, site or part", ["label"]), value: num("Value", [], true), unit: text("Unit"), kind: text("business, money, system or security: decides who may see it. Without it: money") } },
   ranking: { name: "Product ranking", key: ["product"], fields: {
     product: text("Product number", ["product_id", "id"], true), place: whole("Place in the ranking", ["rank", "position"], true), part: text("Group", ["group", "classification"]), confidence: text("How sure: high, medium or low"),
     score: num("Overall score"), sales_score: num("Sales score"), commercial_score: num("Commercial score"), search_score: num("Search score", ["seo_score"]), growth_score: num("Growth score", ["seo_growth_score"]), search_part: text("Group by search alone", ["search_group"]),
@@ -130,13 +130,15 @@ export function check(record: RecordKind, given: Given[], reading: Reading): { c
       if (field.needed && out[name] === null) wrong.push(`${name} is missing`)
     }
     if (!wrong.length) wrong.push(...finish(record, out, reading))
-    if (wrong.length) refused.push({ line, reason: wrong.join("; "), given: row })
+    if (wrong.length) refused.push({ line, reason: wrong.join("; "), given: PRIVATE.test(String(row.buyer ?? "")) ? { ...row, buyer: "(left out)" } : row })
     else clean.push({ line, row: out })
   }
   // A list of prices says nothing about categories, so what a file has no column for stays as it was.
   const there = new Set(given.flatMap((g) => Object.keys(g.row)))
   return { clean, refused, absent: new Set(fields.map(([n]) => n).filter((n) => !there.has(n) && !FILLED[record]?.includes(n))) }
 }
+/** An email or a phone number. */
+const PRIVATE = /@|^\+?\d[\d ]{8,}$/
 const ONLINE = new Set(["online", "web", "website", "checkout", "store-api"]), TILL = new Set(["till", "pos", "physical", "shop", "vitepos"])
 function finish(record: RecordKind, row: Clean["row"], reading: Reading): string[] {
   if (record === "orders") {
@@ -147,7 +149,7 @@ function finish(record: RecordKind, row: Clean["row"], reading: Reading): string
     row.status = String(row.status).toLowerCase().replace(/^wc-/, "")
     row.counted = reading.counted.includes(row.status)
     row.day = String(row.placed_at).slice(0, 10)
-    if (row.buyer !== null && /@|^\+?\d[\d ]{8,}$/.test(String(row.buyer))) return ["buyer looks like an email or phone number, which must not be stored here"]
+    if (row.buyer !== null && PRIVATE.test(String(row.buyer))) return ["buyer looks like an email or phone number, which must not be stored here"]
   }
   if (record === "refunds") { row.amount = Math.abs(row.amount as number); row.day = String(row.refunded_at).slice(0, 10) }
   if (["orders", "refunds", "products", "costs"].includes(record)) row.currency = String(row.currency ?? reading.currency).toUpperCase()
@@ -155,7 +157,7 @@ function finish(record: RecordKind, row: Clean["row"], reading: Reading): string
   if (record === "products") row.name ??= `Product ${row.number} (no name)`
   if (record === "costs") { row.since ??= reading.first_day ?? new Date().toISOString().slice(0, 10); if ((row.cost as number) <= 0) return ["cost must be above zero"] }
   if (record === "stock") { row.place ??= "shop"; row.at ??= reading.first_day ?? new Date().toISOString(); if (/^(1|yes|instock|in stock)$/i.test(String(row.state))) row.state = "in"; else if (/^(0|no|outofstock|out of stock)$/i.test(String(row.state))) row.state = "out" }
-  if (record === "measures") { row.about ??= ""; row.kind ??= "business"; if (!["business", "money", "system", "security"].includes(String(row.kind))) return ["kind must be business, money, system or security"] }
+  if (record === "measures") { row.about ??= ""; row.kind ??= "money"; if (!["business", "money", "system", "security"].includes(String(row.kind))) return ["kind must be business, money, system or security"] }
   if (record === "visits") for (const f of ["country", "device", "came_from"]) row[f] ??= ""
   if (record.startsWith("search_")) {
     const span = reading.span ?? "day"

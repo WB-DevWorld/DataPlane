@@ -17,7 +17,7 @@ export type Work = {
  * One page of what a source delivered. `original` is kept as it came. After the batch is stored, `cursor` is kept too,
  * in the same transaction: a fetch that breaks goes on from there, and nothing is missed or counted twice.
  */
-export type Batch = { rows: Given[]; record?: RecordKind; original?: { name: string; bytes: Uint8Array }; cursor?: unknown; /** The newest moment the data speaks of. */ until?: string; reading?: Partial<Reading>; /** For products in orders or refunds: these are all lines of the orders they name, so a line that was taken out of an order goes here too. */ whole?: boolean }
+export type Batch = { rows: Given[]; record?: RecordKind; original?: { name: string; bytes: Uint8Array }; cursor?: unknown; /** The newest moment the data speaks of. */ until?: string; reading?: Partial<Reading>; /** For products in orders or refunds: these are all lines of the orders they name, so a line that was taken out of an order goes here too. */ whole?: boolean; /** For refunds: these are all refunds of these orders, so one that was deleted goes here too. */ allOf?: string[] }
 
 /**
  * A kind of source. Adding one: a file in kinds/, and its line in kinds/index.ts. Screens, schedules, checks, history,

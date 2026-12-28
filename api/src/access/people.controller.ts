@@ -17,14 +17,20 @@ export class PeopleController {
     const people = await this.db.query("select id, name, email, role, also, without, active, created_at, seen_at from app.people order by active desc, name")
     return { people, roles: Object.entries(ROLES).map(([id, r]) => ({ id, name: r.name, rights: r.rights })), rights: Object.entries(RIGHTS).map(([id, words]) => ({ id, words })) }
   }
-  @Put(":id") async set(@Me() me: Person, @Param("id", new Shape(z.uuid())) id: string, @Body(new Shape(PersonShape)) given: z.output<typeof PersonShape>) {
+  @Put(":id") async set(@Me() me: Person, @Param("id", new Shape(z.uuid().toLowerCase())) id: string, @Body(new Shape(PersonShape)) given: z.output<typeof PersonShape>) {
     if (id === me.id) refuse("Ask another administrator to change your own rights.")
     // Nobody hands out more than they hold themselves, and nobody changes a person who holds more.
     const [was] = await this.db.query<{ role: string; also: string[]; without: string[] }>("select role, also, without from app.people where id = $1", [id])
     const held = [...rightsOf(given.role, given.also, given.without), ...(was && isRole(was.role) ? rightsOf(was.role, was.also, was.without) : [])]
     if (!held.every((r) => me.rights.has(r))) refuse("This goes beyond your own rights. Ask a super administrator.", 403)
-    await this.db.query(`insert into app.people (id, name, role, also, without, active) values ($1, $2, $3, $4, $5, $6)
+    await this.db.whole(async (c) => {
+      // One change at a time, so that two administrators can't take each other's place away in the same moment.
+      await c.query("lock table app.people in share row exclusive mode")
+      await c.query(`insert into app.people (id, name, role, also, without, active) values ($1, $2, $3, $4, $5, $6)
       on conflict (id) do update set name = $2, role = $3, also = $4, without = $5, active = $6`, [id, given.name, given.role, given.also, given.without, given.active])
+      const { rowCount } = await c.query("select from app.people where active and role = 'super-admin' and not 'people.manage' = any (without)")
+      if (!rowCount) refuse("Somebody must stay who can give rights. Name another super administrator first.")
+    })
     await this.actions.note(me, was ? "person changed" : "person added", { id, role: given.role, also: given.also, without: given.without, active: given.active, was: was ?? null })
     return { ok: true }
   }

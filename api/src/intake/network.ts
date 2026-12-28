@@ -22,7 +22,7 @@ export function network(give: typeof fetch = fetch, rest = (ms: number) => new P
     }
     for (let attempt = 0; ; attempt++) {
       const answer = await give(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(60_000) }).catch(() => null)
-      if (answer?.ok) { if (Number(answer.headers.get("content-length") ?? 0) > MOST) throw new Trouble("The answer is too large."); return answer }
+      if (answer?.ok) { if (Number(answer.headers.get("content-length") ?? 0) > MOST) throw new Trouble("The answer is too large."); return counted(answer) }
       const status = answer?.status ?? 0, busy = status === 0 || status === 429 || status >= 500
       if (status >= 300 && status < 400) throw new Trouble(`${url.host} sends us on to another address. Use that address instead.`)
       if (!busy) throw new Trouble(status === 401 || status === 403 ? `${url.host} refuses our key. Check the key and its rights.` : `${url.host} answered with fault ${status}.`)
@@ -32,4 +32,10 @@ export function network(give: typeof fetch = fetch, rest = (ms: number) => new P
       await rest(Math.min(asked > 0 ? asked * 1000 : 1000 * 4 ** attempt, 60_000))
     }
   }
+}
+/** The size an answer names can be missing or wrong, so the bytes themselves are counted. */
+function counted(answer: Response): Response {
+  if (!answer.body) return answer
+  let size = 0
+  return new Response(answer.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(part, on) { size += part.length; if (size > MOST) on.error(new Trouble("The answer is too large.")); else on.enqueue(part) } })), { status: answer.status, headers: answer.headers })
 }

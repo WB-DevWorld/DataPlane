@@ -11,7 +11,11 @@ keys, also not in tests, commit messages or pull requests. See [AGENTS.md](AGENT
 | --- | --- |
 | `api/` | NestJS server: sign-in, rights, data sources, figures. PostgreSQL behind it. |
 | `web/` | Next.js dashboard. It asks the server for everything and holds no data itself. |
-| `docs/` | How to connect sources, and how the whole works. |
+| `docs/` | The guides below. |
+| `compose.yaml`, `Dockerfile`, `deploy/` | Everything to run it on a server. |
+
+**Guides:** [who may see what](docs/SECURITY.md) · [connecting sources](docs/CONNECTORS.md) · [first filling](docs/FIRST-FILLING.md) ·
+[hosting, backups and going back](docs/HOSTING.md)
 
 ## Try it on your own computer
 
@@ -23,6 +27,12 @@ cd api
 export DATABASE_URL=postgres://postgres@127.0.0.1:5432/data   # an empty database
 export ORIGIN=http://localhost:3000 PRACTICE_SIGN_IN=on-my-own-computer SECRETS_KEY=$(openssl rand -base64 32)
 pnpm build && pnpm migrate && WORKER=inside pnpm start
+```
+
+And in a second window:
+
+```sh
+cd web && API_URL=http://127.0.0.1:4100 pnpm dev      # then open http://localhost:3000
 ```
 
 `PRACTICE_SIGN_IN` lets you choose any role without a password. It works on `localhost` only; a server refuses to start with it.
@@ -39,3 +49,8 @@ pnpm build && pnpm migrate && WORKER=inside pnpm start
 
 `cd api && pnpm typecheck && pnpm test` needs a PostgreSQL at `TEST_POSTGRES` (usually `postgres://postgres@127.0.0.1:5432`),
 where each test file makes a database of its own and removes it. All samples in the tests are made up.
+One of them walks the whole way in through a pretend AccessLobby.
+
+`cd web && pnpm typecheck && pnpm test` checks the words and numbers on the screens. `web/tests/walk.mjs` goes through the running
+dashboard in a real browser (`BASE=http://localhost:3000`, on an empty database). `api/tests/load/fill.sql` fills a database with a
+million made-up order lines, to see how fast the answers stay.

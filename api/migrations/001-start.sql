@@ -202,8 +202,7 @@ do $$ declare r text; begin
     execute format('grant select (ranking_id, product_id, search_score, growth_score, search_part, why_search, action) on facts.ranked to %I', r);
   end loop;
 end $$;
-grant select (place, part, confidence, shop_action) on facts.ranked to data_units;
-grant select on facts.orders, facts.order_lines, facts.refunds, facts.refund_lines, facts.ranked to data_money;
+grant select on facts.orders, facts.order_lines, facts.refunds, facts.refund_lines to data_money;
 
 -- What a question may touch, said once for each transaction: data.channels, data.costs, data.measures.
 alter table facts.orders enable row level security;
@@ -218,6 +217,14 @@ create policy channel on facts.refunds for select to data_money using (channel =
 create policy channel on facts.refund_lines for select to data_money using (channel = any (string_to_array(current_setting('data.channels', true), ',')));
 create policy costs on facts.costs for select to data_open, data_units, data_money using (current_setting('data.costs', true) = 'yes');
 create policy kinds on facts.measures for select to data_open, data_units, data_money using (kind = any (string_to_array(current_setting('data.measures', true), ',')));
+
+-- The sales side of the ranking counts both channels together, so it is only for people who may see both.
+create view facts.ranked_place with (security_barrier) as
+  select ranking_id, product_id, place, part, confidence, shop_action from facts.ranked where current_setting('data.ranking', true) = 'yes';
+create view facts.ranked_money with (security_barrier) as
+  select ranking_id, product_id, score, sales_score, commercial_score, why_sales, why_part from facts.ranked where current_setting('data.ranking', true) = 'yes';
+grant select on facts.ranked_place to data_units, data_money;
+grant select on facts.ranked_money to data_money;
 
 -- Units without money, for people who look after stock.
 create view facts.units with (security_barrier) as

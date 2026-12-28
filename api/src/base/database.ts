@@ -2,7 +2,7 @@ import { Injectable, type OnApplicationShutdown } from "@nestjs/common"
 import pg from "pg"
 
 /** What a person's questions may reach. Postgres keeps to it by itself: see "Rights" in migrations/001-start.sql. */
-export type Reach = { sales: "none" | "units" | "money"; channels: readonly Channel[]; costs: boolean; measures: readonly string[] }
+export type Reach = { sales: "none" | "units" | "money"; channels: readonly Channel[]; costs: boolean; /** The ranking counts both channels together, so its sales side is for people who may see both. */ ranking: boolean; measures: readonly string[] }
 export type Channel = "till" | "online"
 export type Tx = { query<T extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, values?: unknown[]): Promise<T[]> }
 
@@ -30,8 +30,8 @@ export class Database implements OnApplicationShutdown {
     return this.whole(async (client) => {
       await client.query("set transaction read only")
       await client.query(`set local role ${LOGIN[reach.sales]}`)
-      await client.query("select set_config('data.channels', $1, true), set_config('data.costs', $2, true), set_config('data.measures', $3, true), set_config('statement_timeout', '20000', true)",
-        [reach.channels.join(","), reach.costs ? "yes" : "no", reach.measures.join(",")])
+      await client.query("select set_config('data.channels', $1, true), set_config('data.costs', $2, true), set_config('data.measures', $3, true), set_config('data.ranking', $4, true), set_config('statement_timeout', '20000', true)",
+        [reach.channels.join(","), reach.costs ? "yes" : "no", reach.measures.join(","), reach.ranking ? "yes" : "no"])
       return work({ query: async (sql, values) => (await client.query(sql, values)).rows as never })
     })
   }

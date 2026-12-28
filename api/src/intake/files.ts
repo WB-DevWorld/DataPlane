@@ -4,7 +4,7 @@ import { gunzipSync, gzipSync } from "node:zlib"
 import { Trouble } from "./connector.js"
 import type { Given, Row } from "./records.js"
 
-export const MOST_BYTES = 100 * 1024 * 1024
+export const MOST_BYTES = 50 * 1024 * 1024
 export type Table = { columns: string[]; rows: Given[] }
 
 /** Reads a table out of a CSV, Excel or JSON file. `line` is the line, row or place in the file. */

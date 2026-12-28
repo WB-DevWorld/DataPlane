@@ -55,7 +55,7 @@ export function reachOf(person: Person, chosen: readonly Channel[] = ["till", "o
   const { rights } = person, channels = channelsOf(person).filter((c) => chosen.includes(c))
   return {
     sales: !channelsOf(person).length ? "none" : rights.has("sales.money") ? "money" : rights.has("sales.units") ? "units" : "none", channels,
-    costs: rights.has("costs.see"),
+    costs: rights.has("costs.see"), ranking: rights.has("sales.units") && channelsOf(person).length === 2,
     measures: ["business", ...(rights.has("sales.money") ? ["money"] : []), ...(rights.has("systems.see") ? ["system"] : []), ...(rights.has("security.see") ? ["security"] : [])],
   }
 }

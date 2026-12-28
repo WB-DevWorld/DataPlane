@@ -29,12 +29,16 @@ export class UploadsController {
 
   /** The file itself, as the body. Nothing of it counts yet. */
   @Post() async add(@Me() me: Person, @Req() request: Request, @Query("source", ParseIntPipe) sourceId: number, @Query("name") name: string) {
-    const bytes = request.body as unknown
-    if (!Buffer.isBuffer(bytes) || !bytes.length) refuse("The file is empty.")
-    if (bytes.length > MOST_BYTES) refuse("The file is too large. The limit is 100 MB.")
     if (!/\.(csv|tsv|txt|xlsx|json)$/i.test(String(name))) refuse("Use a CSV, Excel (.xlsx) or JSON file.")
     const source = await this.runner.source(sourceId)
     if (source?.kind !== "files") refuse("Files can only be added to a source for uploaded files.")
+    // One at a time: a large file takes a good part of the server's memory while it is read.
+    if (this.reading) refuse("Another file is being read at this moment. Try again in a minute.", 429)
+    this.reading = true
+    try { return await this.take(me, sourceId, String(name), await bodyOf(request)) } finally { this.reading = false }
+  }
+  private reading = false
+  private async take(me: Person, sourceId: number, name: string, bytes: Buffer) {
     const clean = String(name ?? "file").replace(/[^\w .()-]+/g, "_").slice(-120), table = await inWords(readTable(clean, bytes)), print = createHash("sha256").update(bytes).digest("hex")
     const [before] = await this.db.query<{ name: string; created_at: string }>("select f.name, f.created_at from intake.files f join intake.runs r on r.id = f.run_id where f.source_id = $1 and f.print = $2 and r.state in ('done', 'partly') order by f.id desc limit 1", [sourceId, print])
     const [file] = await this.db.query<{ id: number }>("insert into intake.files (source_id, name, print, size, packed, person) values ($1, $2, $3, $4, $5, $6) returning id", [sourceId, clean, print, bytes.length, pack(bytes), me.id])
@@ -43,13 +47,15 @@ export class UploadsController {
       .sort((a, b) => Number(b.whole) - Number(a.whole) || b.found - a.found)[0]!
     return { id: file!.id, name: clean, rows: table.rows.length, columns: table.columns, first: table.rows.slice(0, 10).map((r) => r.row), guess: { record: guess.record, columns: guess.columns }, before: before ?? null }
   }
-  @Get(":id/columns") async columns(@Param("id", ParseIntPipe) id: number, @Query("record") record: string) {
+  @Get(":id/columns") async columns(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Query("record") record: string) {
     if (!isRecord(record)) refuse("Choose what the file holds.")
-    return guessColumns(record, (await this.table(id)).columns)
+    return guessColumns(record, (await this.table(id, me)).columns)
   }
-  private async table(id: number) {
-    const [file] = await this.db.query<{ source_id: number; name: string; packed: Buffer; run_id: number | null }>("select source_id, name, packed, run_id from intake.files where id = $1", [id])
+  /** Only for whoever sent it, and until it is stored: a stored file may hold sales, which not everybody who looks after sources may see. */
+  private async table(id: number, me: Person) {
+    const [file] = await this.db.query<{ source_id: number; name: string; packed: Buffer; run_id: number | null }>("select source_id, name, packed, run_id from intake.files where id = $1 and person = $2", [id, me.id])
     if (!file) refuse("This file is gone.", 404)
+    if (file.run_id) refuse("This file is already on its way.")
     return { ...file, ...await inWords(readTable(file.name, unpack(file.packed))) }
   }
   private known({ record, columns }: Choice, there: string[]) {
@@ -59,8 +65,8 @@ export class UploadsController {
     if (lacking.length) refuse(`Choose a column for: ${lacking.join(", ")}`)
   }
   /** What would happen, without storing anything. */
-  @Post(":id/check") async look(@Param("id", ParseIntPipe) id: number, @Body(new Shape(Choice)) given: z.output<typeof Choice>) {
-    const choice = given as Choice, file = await this.table(id), source = (await this.runner.source(file.source_id))!
+  @Post(":id/check") async look(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Body(new Shape(Choice)) given: z.output<typeof Choice>) {
+    const choice = given as Choice, file = await this.table(id, me), source = (await this.runner.source(file.source_id))!
     this.known(choice, file.columns)
     const { clean, refused } = check(choice.record, rename(file.rows, choice.columns), this.runner.readingOf(source, stripped(choice.reading)))
     const reasons = new Map<string, number>(); for (const r of refused) reasons.set(r.reason, (reasons.get(r.reason) ?? 0) + 1)
@@ -69,9 +75,8 @@ export class UploadsController {
     return { good: clean.length, refused: refused.length, reasons: [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([reason, rows]) => ({ reason, rows })), first: clean.slice(0, 10).map((r) => r.row), statuses: [...statuses].map(([status, s]) => ({ status, ...s })), usuallyCounted: COUNTED }
   }
   @Post(":id/store") async keep(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Body(new Shape(Choice)) given: z.output<typeof Choice>) {
-    const choice = given as Choice, file = await this.table(id)
+    const choice = given as Choice, file = await this.table(id, me)
     this.known(choice, file.columns)
-    if (file.run_id) refuse("This file is already on its way.")
     const run = await this.db.whole(async (c) => {
       const { rowCount } = await c.query("update intake.files set run_id = null where id = $1 and run_id is null", [id])
       if (!rowCount) refuse("This file is already on its way.")
@@ -83,5 +88,14 @@ export class UploadsController {
     await this.actions.note(me, "file stored", { file: file.name, record: choice.record, run })
     return { run }
   }
+}
+async function bodyOf(request: Request): Promise<Buffer> {
+  const large = () => refuse("The file is too large. The limit is 50 MB.", 413), parts: Buffer[] = []; let size = 0
+  if (Number(request.headers["content-length"]) > MOST_BYTES) large()
+  for await (const part of request as AsyncIterable<Buffer>) { size += part.length; if (size <= MOST_BYTES) parts.push(part); else { parts.length = 0; if (size > 4 * MOST_BYTES) large() } }
+  // Read to its end first: whoever is still sending can't hear an answer.
+  if (size > MOST_BYTES) large()
+  if (!size) refuse("The file is empty.")
+  return Buffer.concat(parts, size)
 }
 const stripped = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> }

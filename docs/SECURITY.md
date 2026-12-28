@@ -1,0 +1,54 @@
+# Who may see what, and how that is kept
+
+## Signing in
+
+AccessLobby says who somebody is. That alone shows nothing: an administrator gives a role under "People and rights", and until then
+the person sees only their own number, to pass on. Taking a role away works with the next click. The first administrator is named
+on the server (`FIRST_ADMIN_ID`), never on a web page.
+
+## Roles
+
+The list is in [`api/src/access/rights.ts`](../api/src/access/rights.ts). In short:
+
+| Role | Sales and orders | Channel | Costs | Data sources |
+| --- | --- | --- | --- | --- |
+| Super administrator | yes | both | yes | manages |
+| Business owner, Management | yes | both | yes | looks |
+| Store manager | yes | till only | no | no |
+| Online shop manager | yes | online only | no | no |
+| Sales analyst | yes | both | no | no |
+| Stock manager | units, never money | both | yes | no |
+| Marketing and search, Viewer | **none** | none | no | no |
+| Data administrator | **none** | none | no | manages |
+
+Everyone sees products, prices and Google searches. Single rights can be added to or taken from one person.
+
+The product ranking is made from sales of both channels together. Its place, group, sales reasons and shop advice are therefore
+only for people who see both; all others get the ranking by search.
+
+A data administrator can bring in a file with sales, and sees that file until it is stored. After that they see only counts of
+rows and why rows were refused, not the rows.
+
+## Kept in two places
+
+1. The server asks for the rights at every address. An address without a rule answers nobody.
+2. Questions about the business run in PostgreSQL as one of three logins without the right to write: one sees no sales, one units,
+   one money. Rows of the other channel are hidden by the database itself. So a mistake in the program still shows nothing.
+
+Downloads go the same way as the screens and are written in the log of actions, like changes to people and sources.
+
+## Keys and private data
+
+- Keys of sources are sealed (AES-256-GCM) with `SECRETS_KEY`, are never shown again, and must be typed again when the address of the
+  source changes.
+- Sources can't lead to addresses inside our own network, unless the server names them in `INNER_HOSTS`.
+- Names, phones, emails and addresses of customers are neither fetched nor stored as records. An uploaded file is kept as it came, so
+  leave them out of files.
+- `PRACTICE_SIGN_IN` works only on `localhost` and answers only the computer it runs on.
+
+## What is known and accepted
+
+- Pages may run scripts written into the page itself, because Next.js needs them. Scripts from other places are blocked.
+- People who look after data sources see how many rows of each kind came in, also of orders.
+
+Found a hole? Tell the owner of this repository privately, not in a public issue.

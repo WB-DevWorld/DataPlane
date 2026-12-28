@@ -55,8 +55,18 @@ const PLANS: Record<RecordKind, Plan> = {
       await client.query(`insert into facts.product_categories (product_id, category, above, lowest) select product_id, category, above, lowest from jsonb_to_recordset($1) as x(product_id bigint, category text, above text, lowest boolean)`, [JSON.stringify([...all.values()])])
     },
   },
-  stock: { table: "facts.stock", key: ["product_id", "place"], columns: ["product_id", "place", "quantity", "state", "at", "run_id"], prepare: withProduct },
-  costs: { table: "facts.costs", key: ["product_id", "since"], columns: ["product_id", "since", "cost", "currency", "supplier", "run_id"], prepare: withProduct },
+  stock: { table: "facts.stock", key: ["product_id", "place"], columns: ["product_id", "place", "quantity", "state", "at", "run_id"],
+    // An older count, from a file found later, never replaces a newer one.
+    async prepare(client, rows, at, refuse) {
+      const ready = await withProduct(client, rows, at, refuse), { rows: there } = await client.query<{ product_id: number; place: string; at: Date }>("select product_id, place, at from facts.stock where product_id = any($1)", [ready.map((r) => r.product_id)])
+      const newest = new Map(there.map((t) => [`${t.product_id} ${t.place}`, +t.at]))
+      return ready.filter(({ line, ...r }) => { const old = +new Date(String(r.at)) < (newest.get(`${r.product_id} ${r.place}`) ?? -Infinity); if (old) refuse({ line, row: r as Clean["row"] }, "a newer count of this product is already stored"); return !old }).map(({ line: _, ...r }) => r)
+    },
+    // Counted again with the same result: then only the moment is new.
+    async after(client, rows, at) {
+      await client.query(`update facts.stock s set at = g.at from jsonb_to_recordset($2) as g(number text, place text, at timestamptz), facts.products p where p.shop = $1 and p.number = g.number and s.product_id = p.id and s.place = g.place and s.at < g.at`, [shopOf(at), JSON.stringify(rows.map(({ row }) => ({ number: String(row.number), place: row.place, at: row.at })))])
+    } },
+  costs: { table: "facts.costs", key: ["product_id", "since"], columns: ["product_id", "since", "cost", "currency", "supplier", "run_id"], prepare: async (...given) => (await withProduct(...given)).map(({ line: _, ...r }) => r) },
   orders: {
     table: "facts.orders", key: ["shop", "number"],
     columns: ["shop", "number", "channel", "placed_at", "day", "status", "counted", "currency", "total", "discount", "shipping", "tax", "fees", "payment", "place", "buyer", "buyer_known", "staff", "run_id"],
@@ -129,9 +139,9 @@ const PLANS: Record<RecordKind, Plan> = {
     },
   },
 }
-async function withProduct(client: pg.PoolClient, rows: Clean[], at: Place, refuse: (row: Clean, why: string) => void) {
+async function withProduct(client: pg.PoolClient, rows: Clean[], at: Place, refuse: (row: Clean, why: string) => void): Promise<(Record<string, unknown> & { line: number; product_id: number })[]> {
   const known = await productsBy(client, shopOf(at), rows.map((r) => r.row.number))
-  return rows.flatMap((r) => { const p = known.get(String(r.row.number)); if (!p) { refuse(r, `product ${r.row.number} is not known: load the products first`); return [] } return [{ ...r.row, product_id: p.id, run_id: at.runId }] })
+  return rows.flatMap((r) => { const p = known.get(String(r.row.number)); if (!p) { refuse(r, `product ${r.row.number} is not known: load the products first`); return [] } return [{ ...r.row, line: r.line, product_id: p.id, run_id: at.runId }] })
 }
 /** Takes out lines that the source no longer has. How they were is kept. */
 export async function dropGone(client: pg.PoolClient, record: "order_lines" | "refund_lines", rows: Clean[], at: Place) {
@@ -139,6 +149,12 @@ export async function dropGone(client: pg.PoolClient, record: "order_lines" | "r
   await client.query(`with given as (select owner, array_agg(line) as lines from jsonb_to_recordset($1) as x(owner text, line text) group by 1),
       gone as (delete from ${table} l using ${owner} o, given g where o.shop = $2 and o.number = g.owner and l.${id} = o.id and l.line <> all (g.lines) returning l.*)
     insert into intake.before (run_id, record, key, was) select $3, $4, concat_ws(' ', ${id}, line), to_jsonb(gone) from gone`, [JSON.stringify(rows.map(({ row }) => ({ owner: row[of!], line: row.line }))), shopOf(at), at.runId, record])
+}
+/** Takes out refunds that these orders no longer have. How they were is kept. */
+export async function dropRefunds(client: pg.PoolClient, orders: readonly string[], refunds: readonly string[], at: Place) {
+  const gone = [shopOf(at), orders, refunds], which = "from facts.refunds r join facts.orders o on o.id = r.order_id where o.shop = $1 and o.number = any($2) and r.number <> all ($3)"
+  await client.query(`insert into intake.before (run_id, record, key, was) select $4, 'refund_lines', concat_ws(' ', l.refund_id, l.line), to_jsonb(l) from facts.refund_lines l where l.refund_id in (select r.id ${which})`, [...gone, at.runId])
+  await client.query(`with gone as (delete from facts.refunds where id in (select r.id ${which}) returning *) insert into intake.before (run_id, record, key, was) select $4, 'refunds', concat_ws(' ', shop, number), to_jsonb(gone) from gone`, [...gone, at.runId])
 }
 /** Columns that are made from a field with another name. */
 const FROM: Record<string, string> = { path: "address", parent_number: "parent", product_number: "product", choice_number: "choice" }

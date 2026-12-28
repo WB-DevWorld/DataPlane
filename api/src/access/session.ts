@@ -14,7 +14,7 @@ export const missing = () => NEEDED.filter((n) => !env[n])
  */
 export const practice = () => env.PRACTICE_SIGN_IN === "on-my-own-computer"
 export function checkSettings() {
-  if (practice() && (env.NODE_ENV === "production" || env.ORIGIN && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.ORIGIN))) throw new Error("PRACTICE_SIGN_IN is only for http://localhost, never for a server")
+  if (practice() && (env.NODE_ENV === "production" || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.ORIGIN ?? ""))) throw new Error("PRACTICE_SIGN_IN is only for http://localhost, never for a server")
   if (!practice() && missing().length) throw new Error(`Settings are missing: ${missing().join(", ")}`)
 }
 

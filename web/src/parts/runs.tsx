@@ -21,5 +21,5 @@ function Line({ r, named, open, flip }: { r: Run; named: boolean; open: boolean;
 }
 function Refused({ run }: { run: number }) {
   const got = useGet<{ line: number; reason: string; given: Record<string, unknown> }[]>(`/sources/runs/${run}/refused`)
-  return <div className="rounded-md bg-quiet p-3"><Ready of={got}>{(rows) => <ul className="max-h-72 space-y-1.5 overflow-auto text-xs">{rows.map((r) => <li key={r.line}><b className="font-medium">Line {r.line}: {r.reason}.</b> <span className="break-words text-soft">{Object.entries(r.given ?? {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(", ")}</span></li>)}</ul>}</Ready></div>
+  return <div className="rounded-md bg-quiet p-3"><Ready of={got}>{(rows) => <ul className="max-h-72 space-y-1.5 overflow-auto text-xs">{rows.map((r) => <li key={r.line}><b className="font-medium">Line {r.line}: {r.reason}.</b> <span className="break-words text-soft">{Object.entries(r.given ?? { "The row itself": "your role doesn't show it" }).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(", ")}</span></li>)}</ul>}</Ready></div>
 }

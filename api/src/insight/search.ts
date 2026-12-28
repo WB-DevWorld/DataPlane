@@ -26,8 +26,8 @@ export async function summary(tx: Tx, l: Look) {
   if (!main) return null
   const one = async (r: Range) => { const [t] = await tx.query<{ clicks: number | null; impressions: number | null; position: number | null; first: string | null; last: string | null }>(`select ${SUMS}, min(first_day) as first, max(last_day) as last from facts.search_totals where part = 'all' and span = 'day' and property = $1 and first_day between $2 and $3`, [main.property, r.from, r.to]); return t!.clicks === null ? null : { ...t!, rate: share(t!.clicks, t!.impressions!) } }
   const now = await one(l), was = l.before && await one(l.before)
-  // Single days if we have them, else the export over many months. Never both.
-  const daily = "span = 'day' and first_day between $2 and $3", parts = await tx.query(`select part, value, ${SUMS} from facts.search_totals where part <> 'all' and property = $1 and (${daily} or not exists (select from facts.search_totals t where t.part <> 'all' and t.property = $1 and t.span = 'day' and t.first_day between $2 and $3) and span = 'period') group by 1, 2 order by 3 desc limit 60`, [main.property, l.from, l.to])
+  // Single days if we have them, else the newest export over many months. Never both, and never two exports.
+  const daily = "span = 'day' and first_day between $2 and $3", parts = await tx.query(`select part, value, ${SUMS} from facts.search_totals s where part <> 'all' and property = $1 and (${daily} or not exists (select from facts.search_totals t where t.part <> 'all' and t.property = $1 and t.span = 'day' and t.first_day between $2 and $3) and span = 'period' and (first_day, last_day) = (select t.first_day, t.last_day from facts.search_totals t where t.property = $1 and t.span = 'period' and t.part = s.part order by t.last_day desc, t.first_day limit 1)) group by 1, 2 order by 3 desc limit 60`, [main.property, l.from, l.to])
   // Not whole: Google doesn't have every day of the time before, so a percentage would mislead.
   const whole = Boolean(was && l.before && was.first === l.before.from && was.last === l.before.to)
   return { property: main.property, now, before: was, comparable: whole, changes: whole ? { clicks: change(now?.clicks ?? null, was!.clicks), impressions: change(now?.impressions ?? null, was!.impressions) } : {},
@@ -58,9 +58,17 @@ export async function perProduct(tx: Tx, l: Range, $: (v: unknown) => string) {
   const set = await chosen(tx, l, "search_pages")
   return { set, sql: set ? `select product_id, ${SUMS} from facts.search_pages where ${within(set, $)} and product_id is not null group by 1` : "select null::bigint as product_id, null::int as clicks, null::int as impressions, null::numeric as position where false" }
 }
-export const visits = async (tx: Tx, l: Look) => ({
-  points: await tx.query("select day as at, sum(visits)::int as visits, sum(views)::int as views from facts.visits where day between $1 and $2 group by 1 order by 1", [l.from, l.to]),
-  from: await tx.query("select came_from as name, sum(visits)::int as visits from facts.visits where day between $1 and $2 group by 1 order by 2 desc limit 20", [l.from, l.to]),
-  countries: await tx.query("select country as name, sum(visits)::int as visits from facts.visits where day between $1 and $2 group by 1 order by 2 desc limit 20", [l.from, l.to]),
-  covers: (await tx.query("select min(day) as first, max(day) as last from facts.visits"))[0],
-})
+/**
+ * One website only, the one with the most visits. A source may give a day's total, or the day split by country, device
+ * and origin, or both; the row that names none of these is then the total of the others and is never added to them.
+ */
+export async function visits(tx: Tx, l: Look) {
+  const [main] = await tx.query<{ site: string; first: string; last: string }>("select site, min(day) as first, max(day) as last from facts.visits group by 1 order by sum(visits) desc limit 1")
+  if (!main) return { site: null, points: [], from: [], countries: [], covers: { first: null, last: null } }
+  const v = [main.site, l.from, l.to], whole = "(country = '' and device = '' and came_from = '')"
+  const split = (name: string) => tx.query(`select ${name} as name, sum(visits)::int as visits from facts.visits v where site = $1 and day between $2 and $3
+    and (not ${whole} or not exists (select from facts.visits o where o.site = v.site and o.day = v.day and not (o.country = '' and o.device = '' and o.came_from = ''))) group by 1 order by 2 desc limit 20`, v)
+  return { site: main.site,
+    points: await tx.query(`select day as at, greatest(sum(visits) filter (where ${whole}), sum(visits) filter (where not ${whole}))::int as visits, greatest(sum(views) filter (where ${whole}), sum(views) filter (where not ${whole}))::int as views from facts.visits where site = $1 and day between $2 and $3 group by 1 order by 1`, v),
+    from: await split("came_from"), countries: await split("country"), covers: { first: main.first, last: main.last } }
+}

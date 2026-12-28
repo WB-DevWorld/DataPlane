@@ -33,7 +33,7 @@ Rules for `pull`:
 - **Till or online:** an order is a till sale when `created_via` or the name of one of its hidden fields holds one of the words in the setting (at first: `vitepos`, `_vtp_`). *Test* shows how the newest orders would be divided. Look at it before the first fetch: a stored order can't move to the other channel later.
 - **Privacy:** the shop is asked only for named fields, so billing and shipping details and notes are never sent to us. The buyer is the customer's number in the shop; guests have none. Hidden fields do come along in the answer, but only the branch and the cashier's number are kept, and only if a person names those fields.
 - The order number is the shop's own `id`, also when a plugin shows another number.
-- An order or refund deleted for good, or a line taken out of an order, can't be seen any more. What was stored stays.
+- A line taken out of an order, or a refund that was deleted, goes here too when the order is fetched again. An order deleted for good can't be seen any more: what was stored stays. Put it in the bin instead.
 
 ## ERPNext
 

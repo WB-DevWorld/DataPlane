@@ -8,7 +8,7 @@ import { kindOf } from "./kinds/index.js"
 import { network } from "./network.js"
 import { check, type Given, isRecord, type Reading, type RecordKind } from "./records.js"
 import { open } from "./secrets.js"
-import { dropGone, store } from "./store.js"
+import { dropGone, dropRefunds, store } from "./store.js"
 
 export const COUNTED = ["completed", "refunded", "processing"]
 export type SourceRow = { id: number; kind: string; name: string; shop: string | null; settings: Record<string, string>; secret: Buffer | null; active: boolean; reading: Partial<Reading> }
@@ -98,6 +98,7 @@ export class Runner {
         [source.id, run.id, batch.original.name, createHash("sha256").update(batch.original.bytes).digest("hex"), batch.original.bytes.length, pack(batch.original.bytes)])
       const { clean, refused, absent } = check(record, rows, reading), stored = await store(c, record, clean, { sourceId: source.id, runId: run.id, shop: source.shop, reading }, absent), all = [...refused, ...stored.refused]
       if (batch.whole && (record === "order_lines" || record === "refund_lines")) await dropGone(c, record, [...clean, ...refused.map((r) => ({ line: r.line, row: r.given as (typeof clean)[number]["row"] }))], { sourceId: source.id, runId: run.id, shop: source.shop, reading })
+      if (batch.allOf?.length && record === "refunds") await dropRefunds(c, batch.allOf, rows.map((r) => String(r.row.number)), { sourceId: source.id, runId: run.id, shop: source.shop, reading })
       const { rows: [{ kept }] } = await c.query("select count(*)::int as kept from intake.refused where run_id = $1", [run.id]) as unknown as { rows: [{ kept: number }] }
       await c.query("insert into intake.refused (run_id, line, reason, given) select $1, line, reason, given from jsonb_to_recordset($2) as x(line int, reason text, given jsonb) on conflict do nothing", [run.id, JSON.stringify(all.slice(0, Math.max(0, KEPT_REFUSALS - kept)))])
       await c.query("update intake.runs set received = received + $2, fresh = fresh + $3, changed = changed + $4, same = same + $5, refused = refused + $6, beat_at = now() where id = $1", [run.id, rows.length, stored.fresh, stored.changed, stored.same, all.length])

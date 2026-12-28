@@ -71,7 +71,7 @@ async function* orders(work: Work, cursor: unknown): AsyncGenerator<Batch> {
       options: ((l.meta_data ?? []) as Json[]).filter((m) => String(m.key).startsWith("pa_")).map((m) => `${text(m.display_key ?? m.key)}: ${text(m.display_value ?? m.value)}`).join(", "),
       quantity: l.quantity, subtotal: l.subtotal, total: l.total, tax: l.total_tax,
     })))) }
-    yield { record: "refunds", rows: given(refunds.map((r) => ({ number: String(r.id), order: String(r.order.id), refunded_at: r.date_created_gmt, amount: positive(r.amount), currency: r.order.currency }))) }
+    yield { record: "refunds", allOf: rows.map((o) => String(o.id)), rows: given(refunds.map((r) => ({ number: String(r.id), order: String(r.order.id), refunded_at: r.date_created_gmt, amount: positive(r.amount), currency: r.order.currency }))) }
     at[status] = next
     // The place to go on from comes last: after a break before this, the whole page is read again.
     yield { record: "refund_lines", whole: true, cursor: { ...at }, ...(until && { until }), rows: given(refunds.flatMap((r) => ((r.line_items ?? []) as Json[]).map((l) => ({

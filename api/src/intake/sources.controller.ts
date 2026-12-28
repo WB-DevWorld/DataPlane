@@ -2,7 +2,7 @@ import { Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Query 
 import { z } from "zod"
 import { Actions } from "../access/actions.js"
 import { Me, Needs } from "../access/guard.js"
-import type { Person } from "../access/rights.js"
+import type { Person, Right } from "../access/rights.js"
 import { Database } from "../base/database.js"
 import { refuse, Shape } from "../base/refuse.js"
 import { type Connector, Trouble } from "./connector.js"
@@ -15,6 +15,10 @@ const words = z.record(z.string().max(60), z.string().max(20_000))
 const NewSource = z.strictObject({ kind: z.string().refine((k) => kindOf(k)), name: z.string().trim().min(1).max(100), shop: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,40}$/).nullish(), settings: words.default({}), secrets: words.default({}), reading: ReadingShape.default({}) })
 const Change = z.strictObject({ name: z.string().trim().min(1).max(100).optional(), active: z.boolean().optional(), settings: words.optional(), secrets: words.optional(), reading: ReadingShape.optional() })
 const SetChange = z.strictObject({ active: z.boolean().optional(), everyMinutes: z.number().int().min(5).max(60 * 24 * 31).nullable().optional() })
+
+/** What somebody must be allowed to see before a raw row of a record is shown. Whatever isn't named here counts as sales. */
+const SALES: Right[] = ["sales.money", "orders.see", "staff.see", "channel.till", "channel.online"], SEARCH: Right[] = ["search.see"]
+const RAW: Record<string, Right[]> = { products: ["products.see"], stock: ["stock.see"], costs: ["costs.see"], search_pages: SEARCH, search_words: SEARCH, search_totals: SEARCH, visits: SEARCH }
 
 @Controller("sources")
 export class SourcesController {
@@ -35,8 +39,13 @@ export class SourcesController {
       from intake.runs r join intake.sources s on s.id = r.source_id left join app.people p on p.id = r.person left join lateral (select name from intake.files where run_id = r.id limit 1) f on true
       where ($1::bigint is null or r.source_id = $1) and ($2::bigint is null or r.id < $2) order by r.id desc limit 50`, [n(source), n(before)])
   }
-  // The refused rows are raw business data, sales too, so seeing them needs the right to manage sources.
-  @Needs("sources.manage") @Get("runs/:id/refused") refusedRows(@Param("id", ParseIntPipe) id: number) { return this.db.query("select line, reason, given from intake.refused where run_id = $1 order by line limit 1000", [id]) }
+  // A refused row is raw business data. Its reason is for everyone who looks after sources, the row itself only for whoever may see such data anyway.
+  @Needs("sources.manage") @Get("runs/:id/refused") async refusedRows(@Me() me: Person, @Param("id", ParseIntPipe) id: number) {
+    const [run] = await this.db.query<{ record: string }>("select record from intake.runs where id = $1", [id])
+    if (!run) refuse("There is no such run.", 404)
+    const open = (RAW[run.record] ?? SALES).every((r) => me.rights.has(r))
+    return this.db.query(`select line, reason, ${open ? "given" : "null::jsonb as given"} from intake.refused where run_id = $1 order by line limit 1000`, [id])
+  }
 
   @Needs("sources.manage") @Get(":id") async one(@Param("id", ParseIntPipe) id: number) {
     const s = await this.need(id), { reading, ...settings } = s.settings as Record<string, unknown>
@@ -65,7 +74,7 @@ export class SourcesController {
     if (given.settings || secrets) fits(kind, (given.settings ?? old) as Record<string, string>, secrets ?? {}, false)
     // A key goes only to the address it was typed for: whoever changes the address types the key again.
     const moved = given.settings && kind.settings.some((f) => f.type === "address" && given.settings![f.name] !== old[f.name])
-    if (moved && kind.settings.some((f) => f.type === "secret" && s.secret && !given.secrets?.[f.name])) refuse("The address is new, so type the key again.")
+    if (moved && Object.keys(open(s.secret, id)).some((name) => !given.secrets?.[name])) refuse("The address is new, so type the key again.")
     await this.db.query("update intake.sources set name = coalesce($2, name), active = coalesce($3, active), settings = $4, secret = coalesce($5, secret) where id = $1",
       [id, given.name ?? null, given.active ?? null, { ...(given.settings ?? old), reading: given.reading ?? reading ?? {} }, secrets ? seal(secrets, id) : null])
     await this.actions.note(me, "source changed", { id, name: s.name, changed: Object.keys(given), ...(given.active === undefined ? {} : { active: given.active }) })

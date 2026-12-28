@@ -102,7 +102,7 @@ describe("nobody sees more than their role", () => {
     expect((await s.ask("online-manager", `/orders/${till.id}`)).status).toBe(404)
   })
   it("Postgres itself refuses, even if the code forgot to ask", async () => {
-    const reach = { sales: "none", channels: [], costs: false, measures: [] } as const
+    const reach = { sales: "none", channels: [], costs: false, ranking: false, measures: [] } as const
     await expect(s.db.read(reach, (tx) => tx.query("select total from facts.orders"))).rejects.toThrow(/permission denied/)
     await expect(s.db.read(reach, (tx) => tx.query("select place from facts.ranked"))).rejects.toThrow(/permission denied/)
     await expect(s.db.read(reach, (tx) => tx.query("select * from intake.files"))).rejects.toThrow(/permission denied/)

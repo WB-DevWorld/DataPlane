@@ -1,0 +1,67 @@
+# The whole platform on one server. Settings come from the environment: see .env.example and docs/HOSTING.md.
+# Only `web` is reached from outside, through the server's own proxy. The database and the api have no open port.
+name: data-platform
+x-logs: &logs { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+services:
+  db:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    environment: { POSTGRES_PASSWORD: "${DB_ADMIN_PASSWORD:?missing}", APP_PASSWORD: "${DB_PASSWORD:?missing}" }
+    volumes: ["db:/var/lib/postgresql", "./deploy/login.sh:/docker-entrypoint-initdb.d/login.sh:ro"]
+    networks: [inside]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U data -d data -h 127.0.0.1"], interval: 10s, timeout: 5s, retries: 10, start_period: 30s }
+    mem_limit: 1g
+    logging: *logs
+  api:
+    image: ${API_IMAGE:-data-platform-api}
+    build: { context: ., target: api }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://data:${DB_PASSWORD}@db:5432/data
+      ORIGIN: ${ORIGIN:?missing}
+      SECRETS_KEY: ${SECRETS_KEY:?missing}
+      COOKIE_SECRET: ${COOKIE_SECRET:?missing}
+      ACCESSLOBBY_ISSUER: ${ACCESSLOBBY_ISSUER:?missing}
+      ACCESSLOBBY_API: ${ACCESSLOBBY_API:?missing}
+      ACCESSLOBBY_CLIENT_ID: ${ACCESSLOBBY_CLIENT_ID:?missing}
+      ACCESSLOBBY_PRIVATE_KEY: ${ACCESSLOBBY_PRIVATE_KEY:-}
+      FIRST_ADMIN_ID: ${FIRST_ADMIN_ID:-}
+      INNER_HOSTS: ${INNER_HOSTS:-}
+      WORKER: inside
+      NODE_OPTIONS: --max-old-space-size=1024
+    networks: [inside, out]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+    mem_limit: 1536m
+    logging: *logs
+  web:
+    image: ${WEB_IMAGE:-data-platform-web}
+    build: { context: ., target: web }
+    restart: unless-stopped
+    depends_on: { api: { condition: service_healthy } }
+    environment: { API_URL: "http://api:4100" }
+    networks: [inside, out]
+    ports: ["${WEB_LISTEN:-127.0.0.1:3000}:3000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    logging: *logs
+  # The copies lie on the same server. Bring them to another place too: see docs/HOSTING.md.
+  backup:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment: { PGPASSWORD: "${DB_ADMIN_PASSWORD}", KEEP_DAYS: "${KEEP_DAYS:-14}" }
+    volumes: ["backups:/backups", "./deploy/backup.sh:/backup.sh:ro"]
+    entrypoint: ["bash", "/backup.sh"]
+    networks: [inside]
+    mem_limit: 256m
+    logging: *logs
+volumes: { db: {}, backups: {} }
+networks:
+  inside: { internal: true }
+  out: {}
