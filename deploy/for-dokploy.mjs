@@ -22,10 +22,13 @@ put(', "./deploy/login.sh:/docker-entrypoint-initdb.d/login.sh:ro"]', "]\n    co
 put(', "./deploy/backup.sh:/backup.sh:ro"]', "]\n    configs: [{ source: backup, target: /backup.sh, mode: 0444 }]")
 put("  inside: { internal: true }\n  out: {}", `  inside: { internal: true, ipam: { config: [{ subnet: "\${INSIDE_RANGE:-10.213.51.0/28}" }] } }
   out: { ipam: { config: [{ subnet: "\${OUT_RANGE:-10.213.52.0/28}" }] } }`)
+// `web` also stands on the proxy's network, where another team may have an "api" of its own. It must never ask that one.
+put('    environment: { API_URL: "http://api:4100" }\n', '    environment: { API_URL: "http://data-platform-api:4100" }\n')
+put("      WORKER: inside\n      NODE_OPTIONS: --max-old-space-size=1024\n    networks: [inside, out]\n", "      WORKER: inside\n      NODE_OPTIONS: --max-old-space-size=1024\n    networks: { inside: { aliases: [data-platform-api] }, out: {} }\n")
 if (open) {
-  // On the proxy's network other teams may also have a "web", so ours has a name of its own there.
+  // The same for our own "web".
   put("  web:\n", "  data-platform-web:\n")
-  put('    environment: { API_URL: "http://api:4100" }\n    networks: [inside, out]', `    environment: { API_URL: "http://api:4100" }
+  put('    environment: { API_URL: "http://data-platform-api:4100" }\n    networks: [inside, out]', `    environment: { API_URL: "http://data-platform-api:4100" }
     networks: [inside, out, dokploy-network]
     labels:
 ${["enable=true", "docker.network=dokploy-network", "http.routers.data-platform.rule=Host(`${HOST_NAME:?missing}`)", "http.routers.data-platform.entrypoints=websecure",
