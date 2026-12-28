@@ -23,12 +23,12 @@ export const within = (s: Set, $: (v: unknown) => string) => `property = ${$(s.p
 const SUMS = "sum(clicks)::int as clicks, sum(impressions)::int as impressions, sum(position * impressions) / nullif(sum(impressions) filter (where position is not null), 0) as position"
 
 export async function summary(tx: Tx, l: Look) {
-  const [main] = await tx.query<{ property: string }>("select property from facts.search_totals where part = 'all' and span = 'day' group by 1 order by sum(clicks) desc limit 1")
+  const [main] = await tx.query<{ property: string }>("select property from facts.search_totals where part = 'all' and span = 'day' group by 1 order by sum(clicks) desc, 1 limit 1")
   if (!main) return null
   const one = async (r: Range) => { const [t] = await tx.query<{ clicks: number | null; impressions: number | null; position: number | null; first: string | null; last: string | null }>(`select ${SUMS}, min(first_day) as first, max(last_day) as last from facts.search_totals where part = 'all' and span = 'day' and property = $1 and first_day between $2 and $3`, [main.property, r.from, r.to]); return t!.clicks === null ? null : { ...t!, rate: share(t!.clicks, t!.impressions!) } }
   const now = await one(l), was = l.before && await one(l.before)
   // Single days if we have them, else the newest export over many months. Never both, and never two exports.
-  const daily = "span = 'day' and first_day between $2 and $3", parts = await tx.query(`select part, value, ${SUMS} from facts.search_totals s where part <> 'all' and property = $1 and (${daily} or not exists (select from facts.search_totals t where t.part <> 'all' and t.property = $1 and t.span = 'day' and t.first_day between $2 and $3) and span = 'period' and (first_day, last_day) = (select t.first_day, t.last_day from facts.search_totals t where t.property = $1 and t.span = 'period' and t.part = s.part order by t.last_day desc, t.first_day limit 1)) group by 1, 2 order by 3 desc limit 60`, [main.property, l.from, l.to])
+  const daily = "span = 'day' and first_day between $2 and $3", parts = await tx.query(`select part, value, ${SUMS} from facts.search_totals s where part <> 'all' and property = $1 and (${daily} or not exists (select from facts.search_totals t where t.part <> 'all' and t.property = $1 and t.span = 'day' and t.first_day between $2 and $3) and span = 'period' and (first_day, last_day) = (select t.first_day, t.last_day from facts.search_totals t where t.property = $1 and t.span = 'period' and t.part = s.part order by t.last_day desc, t.first_day limit 1)) group by 1, 2 order by 3 desc, 1, 2 limit 60`, [main.property, l.from, l.to])
   // Not whole: Google doesn't have every day of the time before, so a percentage would mislead.
   const whole = Boolean(was && l.before && was.first === l.before.from && was.last === l.before.to)
   return { property: main.property, now, before: was, comparable: whole, changes: whole ? { clicks: change(now?.clicks ?? null, was!.clicks), impressions: change(now?.impressions ?? null, was!.impressions) } : {},
@@ -51,7 +51,7 @@ async function list(tx: Tx, l: Look, a: SearchAsked, table: "search_pages" | "se
       place as (select least(greatest(round(position), 1), 30) as at, sum(clicks)::numeric / nullif(sum(impressions), 0) as rate from facts.${table} where ${within(set, v.$)} and position is not null group by 1),${pages ? "" : `
       ${kindsOf("x", v.$)},`}
       y as (select x.*, clicks::numeric / nullif(impressions, 0) as rate, impressions * place.rate as usual, greatest(0, round(impressions * place.rate - clicks)) as extra from ${pages ? "x" : "kinds x"} left join place on place.at = least(greatest(round(x.position), 1), 30))
-    select y.*, ${pages ? "p.name as product" : "null as product"}, count(*) over ()::int as whole from y ${pages ? "left join facts.products p on p.id = y.product_id" : ""} ${only.length ? `where ${only.join(" and ")}` : ""} order by ${SORTS[a.sort ?? (a.chance ? "extra" : "clicks")]}, impressions desc limit ${v.$(a.size)} offset ${v.$((a.page - 1) * a.size)}`, v.all)
+    select y.*, ${pages ? "p.name as product" : "null as product"}, count(*) over ()::int as whole from y ${pages ? "left join facts.products p on p.id = y.product_id" : ""} ${only.length ? `where ${only.join(" and ")}` : ""} order by ${SORTS[a.sort ?? (a.chance ? "extra" : "clicks")]}, impressions desc, y.${name} limit ${v.$(a.size)} offset ${v.$((a.page - 1) * a.size)}`, v.all)
   return { set, whole: rows[0]?.whole ?? 0, rows: rows.map(({ whole: _, usual: __, bare, said, parts, ...r }) => r) }
 }
 export const pages = (tx: Tx, l: Look, a: SearchAsked) => list(tx, l, a, "search_pages")
@@ -61,7 +61,7 @@ export async function wordKinds(tx: Tx, l: Look) {
   const set = await chosen(tx, l, "search_words"), v = values()
   if (!set) return null
   const rows = await tx.query<{ intent: Intent | null; branded: boolean | null; words: number; clicks: number; impressions: number }>(`with x as (select word, sum(clicks) as clicks, sum(impressions) as impressions from facts.search_words where ${within(set, v.$)} group by 1), ${kindsOf("x", v.$)}
-    select intent, brand is not null as branded, count(*)::int as words, coalesce(sum(clicks), 0)::int as clicks, coalesce(sum(impressions), 0)::int as impressions from kinds group by 1, 2`, v.all)
+    select intent, brand is not null as branded, count(*)::int as words, coalesce(sum(clicks), 0)::int as clicks, coalesce(sum(impressions), 0)::int as impressions from kinds group by 1, 2 order by 1, 2`, v.all)
   const sum = <K extends "intent" | "branded">(key: K) => { const by = new Map<unknown, { words: number; clicks: number; impressions: number }>(); for (const r of rows) { const t = by.get(r[key]) ?? { words: 0, clicks: 0, impressions: 0 }; by.set(r[key], { words: t.words + r.words, clicks: t.clicks + r.clicks, impressions: t.impressions + r.impressions }) } return [...by].map(([name, t]) => ({ [key]: name, ...t })).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions) }
   return { set, rule: RULE, intents: sum("intent"), brands: sum("branded") }
 }
@@ -76,11 +76,11 @@ export async function perProduct(tx: Tx, l: Range, $: (v: unknown) => string) {
  * and origin, or both; the row that names none of these is then the total of the others and is never added to them.
  */
 export async function visits(tx: Tx, l: Look) {
-  const [main] = await tx.query<{ site: string; first: string; last: string }>("select site, min(day) as first, max(day) as last from facts.visits group by 1 order by sum(visits) desc limit 1")
+  const [main] = await tx.query<{ site: string; first: string; last: string }>("select site, min(day) as first, max(day) as last from facts.visits group by 1 order by sum(visits) desc, 1 limit 1")
   if (!main) return { site: null, points: [], from: [], countries: [], covers: { first: null, last: null } }
   const v = [main.site, l.from, l.to], whole = "(country = '' and device = '' and came_from = '')"
   const split = (name: string) => tx.query(`select ${name} as name, sum(visits)::int as visits from facts.visits v where site = $1 and day between $2 and $3
-    and (not ${whole} or not exists (select from facts.visits o where o.site = v.site and o.day = v.day and not (o.country = '' and o.device = '' and o.came_from = ''))) group by 1 order by 2 desc limit 20`, v)
+    and (not ${whole} or not exists (select from facts.visits o where o.site = v.site and o.day = v.day and not (o.country = '' and o.device = '' and o.came_from = ''))) group by 1 order by 2 desc, 1 limit 20`, v)
   return { site: main.site,
     points: await tx.query(`select day as at, greatest(sum(visits) filter (where ${whole}), sum(visits) filter (where not ${whole}))::int as visits, greatest(sum(views) filter (where ${whole}), sum(views) filter (where not ${whole}))::int as views from facts.visits where site = $1 and day between $2 and $3 group by 1 order by 1`, v),
     from: await split("came_from"), countries: await split("country"), covers: { first: main.first, last: main.last } }

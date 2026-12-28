@@ -85,7 +85,7 @@ describe("what is hidden changes nothing in what is shown", () => {
     const { other, before, after } = await silent(await w.person(role, more), hidden)
     // Without any channel some of these fail instead of refusing, which has a test of its own below.
     if (!["channel.till", "channel.online"].every((c) => more.without?.includes(c as Right))) expect(Object.entries(before).filter(([, a]) => a.startsWith("5")).map(([p]) => p), "faults").toEqual([])
-    expect(other.map((p) => `${p}\n  ${before[p]!.slice(0, 600)}\n  ${after[p]!.slice(0, 600)}`)).toEqual([])
+    expect(other.map((p) => { const at = Math.max(0, [...before[p]!].findIndex((c, i) => c !== after[p]![i]) - 120); return `${p}\n  ${before[p]!.slice(at, at + 300)}\n  ${after[p]!.slice(at, at + 300)}` })).toEqual([])
   }, 120_000)
   it("refuses sales to somebody without a channel", async () => { expect((await w.as(await w.person("management", { without: ["channel.till", "channel.online"] }), "/sales")).status).toBe(403) })
   it("would notice a change that may be seen", async () => { expect((await silent(await w.person("management"), ["sales"])).other.length).toBeGreaterThan(100) }, 120_000)

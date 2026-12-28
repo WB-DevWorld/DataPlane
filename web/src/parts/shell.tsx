@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react"
 import { call, type Me, send, useGet } from "@/lib/api"
+import { signedOut, signInAgain, wasIn } from "@/lib/again"
 import { withLook } from "@/lib/look"
 import { choose, now, type Theme, THEMES } from "@/lib/theme"
 import { cx, Note, Ready } from "./basic"
@@ -38,17 +39,21 @@ const GROUPS = [...new Set(SCREENS.map((s) => s.group))]
 type Visitor = { state: "in" | "out" | "unknown" | "unavailable"; id?: string; name?: string | null; practice: { id: string; name: string }[] | null }
 export function Shell({ children }: { children: ReactNode }) {
   const visitor = useGet<Visitor>("/visitor"), me = useGet<Me>(visitor.data?.state === "in" ? "/me" : null)
+  useEffect(() => { if (visitor.data?.state === "in") wasIn() }, [visitor.data])
   if (!visitor.data || visitor.data.state !== "in" || !me.data) return <main className="mx-auto max-w-md px-4 pt-[18vh]"><h1 className="mb-1 flex items-center gap-2 text-xl font-semibold"><ChartColumn aria-hidden className="text-accent" /> Data platform</h1><Ready of={visitor}>{(v) => <Door v={v} fault={me.fault?.message} />}</Ready></main>
   return <Person value={me.data}><Frame me={me.data}>{children}</Frame></Person>
 }
 function Door({ v, fault }: { v: Visitor; fault?: string | undefined }) {
+  const [going, go] = useState(v.state === "out" && !v.practice)
+  useEffect(() => { if (v.state !== "out" || v.practice) return; const to = signInAgain(location.pathname + location.search); if (to) location.replace(to); else go(false) }, [v])
+  if (going) return <p role="status" className="py-4 text-soft">Signing you in again</p>
   if (v.state === "in") return fault ? <Note tone="bad">{fault}</Note> : <p role="status" className="py-4 text-soft">Loading</p>
   if (v.practice) return <div className="card mt-4 p-4"><p className="mb-3">Practice on this computer: choose who you want to be.</p><div className="grid gap-2">{v.practice.map((r) => <a key={r.id} className="btn justify-start" href={`/auth/sign-in?as=${r.id}`}>{r.name}</a>)}</div></div>
   if (v.state === "unavailable") return <Note tone="warn">We can&apos;t check your sign-in at the moment. Please try again in a minute.</Note>
   if (v.state === "unknown") return <div className="card mt-4 space-y-3 p-4"><p>Hello{v.name ? ` ${v.name}` : ""}. You are signed in, but nobody has given you a role here yet.</p><p>Send this number to your administrator:</p><code className="block rounded bg-quiet p-2 break-all select-all">{v.id}</code><SignOut /></div>
   return <div className="mt-4"><p className="mb-4 text-soft">Sales, products and search in one place. For staff only.</p><a className="btn btn-main w-full" href="/auth/sign-in">Sign in with AccessLobby</a></div>
 }
-const SignOut = () => <form method="post" action="/auth/sign-out"><button className="btn w-full justify-start"><LogOut aria-hidden className="size-4" /> Sign out</button></form>
+const SignOut = () => <form method="post" action="/auth/sign-out" onSubmit={() => signedOut()}><button className="btn w-full justify-start"><LogOut aria-hidden className="size-4" /> Sign out</button></form>
 const LOOKS = { light: ["Light", Sun], dark: ["Dark", Moon], system: ["System", Monitor] } as const
 function Colours() {
   const [theme, set] = useState<Theme>("system")

@@ -18,7 +18,7 @@ export function useGet<T>(path: string | null) {
     const stop = new AbortController()
     set((s) => ({ ...s, busy: true }))
     call<T>(path, { signal: stop.signal }).then((data) => { if (!stop.signal.aborted) set({ data, fault: null, busy: false, path }) },
-      (fault: Fault) => { if (stop.signal.aborted) return; if (fault.status === 401) location.assign("/"); set((s) => ({ ...s, data: last.current === path && fault.status === 0 ? s.data : null, fault, busy: false, path })) })
+      (fault: Fault) => { if (stop.signal.aborted) return; if (fault.status === 401) location.reload(); set((s) => ({ ...s, data: last.current === path && fault.status === 0 ? s.data : null, fault, busy: false, path })) })
     last.current = path
     return () => stop.abort()
   }, [path, turn])

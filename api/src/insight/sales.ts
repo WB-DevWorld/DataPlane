@@ -15,12 +15,13 @@ const none = (): Totals => ({ gross: 0, refunds: 0, net: 0, discount: 0, refundC
 /** Sums per channel and, if asked, per piece of time. */
 async function sums(tx: Tx, l: Look, r: Range, bucket: string) {
   const out = new Map<string, Totals & { at: string; channel: Channel }>(), at = (x: { at: string; channel: Channel }) => { const k = `${x.at} ${x.channel}`; let t = out.get(k); if (!t) out.set(k, t = { ...none(), at: x.at, channel: x.channel }); return t }
+  const inOrder = () => [...out].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, t]) => t)
   const when = ($: (v: unknown) => string) => `day between ${$(r.from)} and ${$(r.to)}`
   if (l.reach.sales === "units") {
     const v = values()
     for (const x of await tx.query<{ at: string; channel: Channel; units: number; orders: number }>(`select ${bucket} as at, channel, sum(quantity) as units, count(distinct order_id)::int as orders from facts.units where ${[when(v.$), ...productsWhere(l, v.$)].join(" and ")} group by 1, 2`, v.all))
       Object.assign(at(x), { units: x.units, orders: x.orders, gross: null, refunds: null, net: null, discount: null, refundCount: null })
-    return [...out.values()]
+    return inOrder()
   }
   const lines = basisOf(l) === "lines", v = values(), w = values(), u = values()
   type Sold = { at: string; channel: Channel; gross: number; orders: number; discount: number; units: number }
@@ -33,7 +34,7 @@ async function sums(tx: Tx, l: Look, r: Range, bucket: string) {
     ? tx.query<{ at: string; channel: Channel; amount: number; n: number }>(`select ${bucket.replace(/\bday\b/g, "rl.day")} as at, rl.channel, coalesce(sum(rl.amount), 0) as amount, count(distinct rl.refund_id)::int as n from facts.refund_lines rl join facts.refunds f on f.id = rl.refund_id where ${["rl.counted", when(w.$).replace("day", "rl.day"), `f.currency = ${w.$(l.currency)}`, ...productsWhere(l, w.$, "rl.product_id"), ...ordersWhere(l, w.$, "f.order_id")].join(" and ")} group by 1, 2`, w.all)
     : tx.query<{ at: string; channel: Channel; amount: number; n: number }>(`select ${bucket} as at, channel, sum(amount) as amount, count(*)::int as n from facts.refunds where ${["counted", when(w.$), `currency = ${w.$(l.currency)}`, ...ordersWhere(l, w.$, "order_id")].join(" and ")} group by 1, 2`, w.all)
   for (const x of await back) { const t = at(x); t.refunds = x.amount; t.refundCount = x.n; t.net = round((t.gross ?? 0) - x.amount) }
-  return [...out.values()]
+  return inOrder()
 }
 const round = (n: number) => Math.round(n * 100) / 100
 function add(all: Totals[]): Totals {
@@ -51,7 +52,7 @@ export async function summary(tx: Tx, l: Look) {
   const now = await totals(tx, l), was = l.before && await totals(tx, l, l.before)
   const keys = ["gross", "refunds", "net", "orders", "units", "average"] as const
   const v = values(), lines = productsWhere(l, v.$)
-  const others = l.reach.sales === "money" ? await tx.query<{ currency: string; orders: number }>(`select currency, count(*)::int as orders from facts.orders where ${["counted", `day between ${v.$(l.from)} and ${v.$(l.to)}`, `currency <> ${v.$(l.currency)}`, ...ordersWhere(l, v.$), ...(lines.length ? [`id in (select order_id from facts.order_lines where ${lines.join(" and ")})`] : [])].join(" and ")} group by 1 order by 2 desc`, v.all) : []
+  const others = l.reach.sales === "money" ? await tx.query<{ currency: string; orders: number }>(`select currency, count(*)::int as orders from facts.orders where ${["counted", `day between ${v.$(l.from)} and ${v.$(l.to)}`, `currency <> ${v.$(l.currency)}`, ...ordersWhere(l, v.$), ...(lines.length ? [`id in (select order_id from facts.order_lines where ${lines.join(" and ")})`] : [])].join(" and ")} group by 1 order by 2 desc, 1`, v.all) : []
   return { basis: basisOf(l), now: now.all, by: now.by, before: was?.all ?? null, changes: Object.fromEntries(keys.map((k) => [k, change(now.all[k], was?.all[k])])), /** Sales in other currencies are never added in, only mentioned. */ others }
 }
 
@@ -82,12 +83,12 @@ export async function by(tx: Tx, l: Look, what: (typeof BY)[number]) {
     const from = money ? "facts.order_lines" : "facts.units", where = [money ? "x.counted" : "true", `x.day between ${v.$(l.from)} and ${v.$(l.to)}`, ...(money ? [`x.currency = ${v.$(l.currency)}`] : []), ...productsWhere(l, v.$, "x.product_id"), ...(money ? ordersWhere(l, v.$, "x.order_id") : [])]
     const name = what === "category" ? "coalesce(c.category, 'No category')" : "coalesce(p.brand, 'No brand')", join = what === "category" ? "left join facts.product_categories c on c.product_id = x.product_id and c.lowest" : "left join facts.products p on p.id = x.product_id"
     // A product can be in several categories, so these must not be added up. The answer says so.
-    return { what, adds: what === "brand", rows: await tx.query(`select ${name} as name, ${money ? "sum(x.total)" : "null::numeric"} as gross, sum(x.quantity) as units, count(distinct x.order_id)::int as orders from ${from} x ${join} where ${where.join(" and ")} group by 1 order by 2 desc nulls last, 3 desc limit 200`, v.all) }
+    return { what, adds: what === "brand", rows: await tx.query(`select ${name} as name, ${money ? "sum(x.total)" : "null::numeric"} as gross, sum(x.quantity) as units, count(distinct x.order_id)::int as orders from ${from} x ${join} where ${where.join(" and ")} group by 1 order by 2 desc nulls last, 3 desc, 1 limit 200`, v.all) }
   }
   if (!money) refuse("Your role doesn't include this.", 403)
   if (basisOf(l) === "lines") refuse("Take away the category, brand or supplier to see this: an order belongs to no single category.")
   const name = { payment: "coalesce(payment, 'Not recorded')", hour: "to_char(placed_at at time zone 'UTC', 'HH24')", weekday: "to_char(day, 'ID')", place: "coalesce(place, 'Not recorded')", staff: "coalesce(staff, 'Not recorded')" }[what]
-  const rows = await tx.query(`select ${name} as name, sum(total) as gross, count(*)::int as orders from facts.orders where ${["counted", `day between ${v.$(l.from)} and ${v.$(l.to)}`, `currency = ${v.$(l.currency)}`, ...ordersWhere(l, v.$)].join(" and ")} group by 1 order by ${what === "hour" || what === "weekday" ? "1" : "2 desc"} limit 200`, v.all)
+  const rows = await tx.query(`select ${name} as name, sum(total) as gross, count(*)::int as orders from facts.orders where ${["counted", `day between ${v.$(l.from)} and ${v.$(l.to)}`, `currency = ${v.$(l.currency)}`, ...ordersWhere(l, v.$)].join(" and ")} group by 1 order by ${what === "hour" || what === "weekday" ? "1" : "2 desc, 1"} limit 200`, v.all)
   return { what, adds: true, rows }
 }
 
@@ -105,7 +106,7 @@ export async function orders(tx: Tx, l: Look, a: OrdersAsked, staff: boolean) {
 export async function order(tx: Tx, id: number, staff: boolean) {
   const [o] = await tx.query(`select id, shop, number, channel, placed_at, status, counted, currency, total, discount, shipping, tax, fees, payment, place, ${staff ? "staff" : "null as staff"}, run_id from facts.orders where id = $1`, [id])
   if (!o) refuse("There is no such order, or your role doesn't include its channel.", 404)
-  const lines = await tx.query("select line, product_id, choice_id, name, options, sku, quantity, subtotal, total from facts.order_lines where order_id = $1 order by length(line), line", [id]), refunds = await tx.query("select number, refunded_at, amount from facts.refunds where order_id = $1 order by refunded_at", [id])
+  const lines = await tx.query("select line, product_id, choice_id, name, options, sku, quantity, subtotal, total from facts.order_lines where order_id = $1 order by length(line), line", [id]), refunds = await tx.query("select number, refunded_at, amount from facts.refunds where order_id = $1 order by refunded_at, number", [id])
   const sum = round(lines.reduce((s, x) => s + (x.total as number), 0))
   return { ...o, lines, refunds, /** The rest are fees, discounts, delivery or a fault in the source. */ linesSum: sum, rest: round((o.total as number) - sum) }
 }
