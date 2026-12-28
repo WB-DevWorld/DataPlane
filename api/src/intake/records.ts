@@ -127,6 +127,8 @@ const FILLED: Partial<Record<RecordKind, string[]>> = { products: ["currency"], 
   visits: ["country", "device", "came_from"], search_pages: ["first_day", "last_day"], search_words: ["first_day", "last_day"], search_totals: ["first_day", "last_day", "part", "value"] }
 
 /** Checks a batch: what can be stored, and what is refused and why. Nothing is dropped in silence. */
+/** Needed fields without a column. A whole export has one first day for all its rows, given beside the file. */
+export const lacking = (record: RecordKind, columns: Record<string, string>, reading: Partial<Reading>) => Object.entries(fieldsOf(record)).filter(([n, f]) => f.needed && !columns[n] && !(n === "first_day" && reading.first_day)).map(([n]) => n)
 export function check(record: RecordKind, given: Given[], reading: Reading): { clean: Clean[]; refused: { line: number; reason: string; given: Row }[]; absent: Set<string> } {
   const fields = Object.entries(fieldsOf(record)), clean: Clean[] = [], refused: { line: number; reason: string; given: Row }[] = []
   for (const { line, row } of given) {

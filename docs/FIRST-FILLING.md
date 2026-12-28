@@ -1,9 +1,11 @@
 # Filling the database for the first time
 
-There are two ways, and both store rows by the same rules, so either can be repeated without harm.
+There are three ways, and all store rows by the same rules, so each can be repeated without harm.
 
 - **By hand:** Data sources > Add a source > Uploaded files. Good for a few files of up to 50 MB.
-- **Many files at once,** on the server, with a plan. Described here.
+- **As one package:** Data sources > Add a source > Many files at once. A `.tgz` of up to 50 MB (200 MB unpacked) with the files and one or
+  more plans (`plan-1.json`, `plan-2.json`; they are taken in the order of their names): `tar --format=ustar -czf package.tgz -C folder .`
+- **Many files at once,** on the server, with a plan. Described below.
 
 Business data never goes into this repository. Copy the files to a private folder on the server and remove them afterwards.
 

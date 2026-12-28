@@ -10,7 +10,7 @@ import { type Connector, Trouble } from "./connector.js"
 import { KINDS, kindOf } from "./kinds/index.js"
 import { Runner, type SourceRow } from "./runner.js"
 import { seal, open } from "./secrets.js"
-import { ReadingShape } from "./uploads.controller.js"
+import { ReadingShape } from "./reading.js"
 
 const words = z.record(z.string().max(60), z.string().max(20_000))
 const NewSource = z.strictObject({ kind: z.string().refine((k) => kindOf(k)), name: z.string().trim().min(1).max(100), shop: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,40}$/).nullish(), settings: words.default({}), secrets: words.default({}), reading: ReadingShape.default({}) })

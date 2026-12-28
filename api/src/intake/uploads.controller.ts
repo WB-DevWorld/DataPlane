@@ -9,14 +9,11 @@ import { Database } from "../base/database.js"
 import { refuse, Shape } from "../base/refuse.js"
 import { Trouble } from "./connector.js"
 import { MOST_BYTES, pack, readTable, rename, unpack } from "./files.js"
-import { check, fieldsOf, guessColumns, isRecord, type RecordKind, RECORDS } from "./records.js"
+import { plansOf, unpackAll } from "./packages.js"
+import { ReadingShape } from "./reading.js"
+import { check, fieldsOf, guessColumns, isRecord, lacking, type RecordKind, RECORDS } from "./records.js"
 import { COUNTED, Runner } from "./runner.js"
 
-const day = z.iso.date()
-export const ReadingShape = z.strictObject({
-  currency: z.string().regex(/^[A-Z]{3}$/).optional(), channel: z.enum(["till", "online"]).optional(), property: z.string().trim().min(1).max(200).optional(), below: z.string().trim().regex(/^\/[^\s?#]*$/, "Begin with a slash, such as /shop").max(200).optional(), span: z.enum(["day", "month", "period"]).optional(),
-  dates: z.enum(["day first", "month first"]).optional(), counted: z.array(z.string().max(60)).max(60).optional(), first_day: day.optional(), last_day: day.optional(),
-})
 const Choice = z.strictObject({ record: z.string().refine(isRecord), columns: z.record(z.string(), z.string()), reading: ReadingShape.default({}) })
 type Choice = { record: RecordKind; columns: Record<string, string>; reading: z.output<typeof ReadingShape> }
 const inWords = <T>(work: Promise<T>) => work.catch((e: unknown) => { if (e instanceof Trouble) refuse(e.message); throw e })
@@ -38,6 +35,32 @@ export class UploadsController {
     try { return await this.take(me, sourceId, String(name), await bodyOf(request)) } finally { this.reading = false }
   }
   private reading = false
+  /** Many files with a plan that says what they hold, as docs/FIRST-FILLING.md describes. They wait in the order of the plan. */
+  @Post("package") async many(@Me() me: Person, @Req() request: Request) {
+    if (this.reading) refuse("Another file is being read at this moment. Try again in a minute.", 429)
+    this.reading = true
+    try {
+      const plans = await inWords((async () => plansOf(unpackAll(await bodyOf(request))))())
+      const said = await this.db.whole(async (c) => {
+        const all: { source: number; name: string; files: number }[] = []
+        for (const { plan, steps } of plans) {
+          await c.query("insert into intake.sources (kind, name, shop, settings, created_by) values ('files', $1, $2, $3, $4) on conflict (name) do nothing", [plan.source, plan.shop, { reading: stripped(plan.reading) }, me.id])
+          const { rows: [source] } = await c.query("select id, kind, shop from intake.sources where name = $1", [plan.source])
+          if (source.kind !== "files" || source.shop !== plan.shop) refuse(`There is another source named ${plan.source}.`)
+          for (const { record, columns, reading, name, bytes } of steps) {
+            await c.query("insert into intake.datasets (source_id, name, record) values ($1, $2, $2) on conflict do nothing", [source.id, record])
+            const { rows: [file] } = await c.query("insert into intake.files (source_id, name, print, size, packed, person) values ($1, $2, $3, $4, $5, $6) returning id", [source.id, name.replace(/[^\w .()-]+/g, "_").slice(-120), createHash("sha256").update(bytes).digest("hex"), bytes.length, pack(bytes), me.id])
+            const { rows: [run] } = await c.query("insert into intake.runs (source_id, dataset, record, why, person, settings) values ($1, $2, $2, 'upload', $3, $4) returning id", [source.id, record, me.id, { file: file.id, columns, reading: stripped(reading) }])
+            await c.query("update intake.files set run_id = $2 where id = $1", [file.id, run.id])
+          }
+          all.push({ source: source.id, name: plan.source, files: steps.length })
+        }
+        return all
+      })
+      await this.actions.note(me, "package stored", { sources: said.map((s) => s.name).join(", "), files: said.reduce((n, s) => n + s.files, 0) })
+      return said
+    } finally { this.reading = false }
+  }
   private async take(me: Person, sourceId: number, name: string, bytes: Buffer) {
     const clean = String(name ?? "file").replace(/[^\w .()-]+/g, "_").slice(-120), table = await inWords(readTable(clean, bytes)), print = createHash("sha256").update(bytes).digest("hex")
     const [before] = await this.db.query<{ name: string; created_at: string }>("select f.name, f.created_at from intake.files f join intake.runs r on r.id = f.run_id where f.source_id = $1 and f.print = $2 and r.state in ('done', 'partly') order by f.id desc limit 1", [sourceId, print])
@@ -58,11 +81,11 @@ export class UploadsController {
     if (file.run_id) refuse("This file is already on its way.")
     return { ...file, ...await inWords(readTable(file.name, unpack(file.packed))) }
   }
-  private known({ record, columns }: Choice, there: string[]) {
+  private known({ record, columns, reading }: Choice, there: string[]) {
     const fields = fieldsOf(record), wrong = Object.entries(columns).find(([f, c]) => !Object.hasOwn(fields, f) || !there.includes(c))
     if (wrong) refuse(`There is no such column: ${wrong[1]}`)
-    const lacking = Object.entries(fields).filter(([n, f]) => f.needed && !columns[n]).map(([n]) => n)
-    if (lacking.length) refuse(`Choose a column for: ${lacking.join(", ")}`)
+    const none = lacking(record, columns, stripped(reading))
+    if (none.length) refuse(`Choose a column for: ${none.join(", ")}`)
   }
   /** What would happen, without storing anything. */
   @Post(":id/check") async look(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Body(new Shape(Choice)) given: z.output<typeof Choice>) {
