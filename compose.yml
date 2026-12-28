@@ -12,7 +12,7 @@ services:
     mem_limit: 1g
     logging: *logs
   api:
-    image: ghcr.io/wb-devworld/dataplane-api@sha256:716b5a13168d7870b901c7ba17a9ec58135ffee19a7bbc3eabe9313d83fb2cdf
+    image: ghcr.io/wb-devworld/dataplane-api@sha256:caa5a4d4cc50cc034cd825ae7d350f096044d2f22f170fcc16e758f9a877cfa1
     restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
     environment:
@@ -39,12 +39,20 @@ services:
     stop_grace_period: 60s
     mem_limit: 1536m
     logging: *logs
-  web:
-    image: ghcr.io/wb-devworld/dataplane-web@sha256:800a02ea2c320e486f27ef884fad18abefd2cf18329c27ec28681ac670b563a6
+  data-platform-web:
+    image: ghcr.io/wb-devworld/dataplane-web@sha256:849d33005ccf63598ebfa9f4af88c9dcd4428add94cee34aec923406013b4260
     restart: unless-stopped
     depends_on: { api: { condition: service_healthy } }
     environment: { API_URL: "http://api:4100" }
-    networks: [inside, out]
+    networks: [inside, out, dokploy-network]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dokploy-network"
+      - "traefik.http.routers.data-platform.rule=Host(`${HOST_NAME:?missing}`)"
+      - "traefik.http.routers.data-platform.entrypoints=websecure"
+      - "traefik.http.routers.data-platform.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.data-platform.service=data-platform"
+      - "traefik.http.services.data-platform.loadbalancer.server.port=3000"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 384m
@@ -67,6 +75,7 @@ volumes: { db: {}, backups: {} }
 networks:
   inside: { internal: true, ipam: { config: [{ subnet: "${INSIDE_RANGE:-10.213.51.0/28}" }] } }
   out: { ipam: { config: [{ subnet: "${OUT_RANGE:-10.213.52.0/28}" }] } }
+  dokploy-network: { external: true }
 configs:
   login:
     content: |
