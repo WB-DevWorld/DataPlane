@@ -1,7 +1,7 @@
 import "reflect-metadata"
 import { NestFactory } from "@nestjs/core"
 import type { NestExpressApplication } from "@nestjs/platform-express"
-import type express from "express"
+import express from "express"
 import { checkSettings } from "./access/session.js"
 import { AppModule } from "./app.module.js"
 
@@ -10,6 +10,8 @@ export async function makeApp(logger: ("error" | "warn")[] | false = ["error", "
   checkSettings()
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger })
   app.disable("x-powered-by")
+  // A signature stands for the very bytes that came, so a call from another system is read here, before anything else reads it.
+  app.use("/hooks", express.raw({ type: () => true, limit: "1mb", inflate: false }))
   // An uploaded file is read by its own address, and only once it is known who sends it.
   app.useBodyParser("json", { limit: "1mb", type: (req) => !(req as express.Request).url.startsWith("/uploads?") && /json/i.test(req.headers["content-type"] ?? "") })
   app.use((_: express.Request, res: express.Response, next: express.NextFunction) => { res.setHeader("cache-control", "private, no-store"); res.setHeader("x-content-type-options", "nosniff"); next() })

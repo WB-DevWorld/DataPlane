@@ -11,6 +11,15 @@ export const isInner = (ip: string) => { const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+
 /** Hosts inside our own network that a source may use, named on the server and never on a web page: "grafana:3000,prometheus:9090". */
 const allowed = () => new Set((process.env.INNER_HOSTS ?? "").split(",").map((x) => x.trim()).filter(Boolean))
 
+/** Finds a host once and gives the address to go to. Refuses our own network, unless the server names host:port. */
+export async function resolve(host: string, port: number): Promise<string> {
+  const name = host.trim().toLowerCase().replace(/^\[|\]$/g, "")
+  const found = await lookUp(name, { all: true }).catch(() => { throw new Trouble(`${name} can't be found. Is the address right?`, true) })
+  if (!found.length) throw new Trouble(`${name} can't be found. Is the address right?`, true)
+  if (!allowed().has(`${name}:${port}`) && found.some((f) => isInner(f.address))) throw new Trouble(`${name} is an address inside our own network. It must be allowed on the server first.`)
+  return found[0]!.address
+}
+
 const MOST = 50 * 1024 * 1024
 export function network(give: typeof fetch = fetch, rest = (ms: number) => new Promise((r) => setTimeout(r, ms))): Work["fetch"] {
   return async (address, init = {}) => {

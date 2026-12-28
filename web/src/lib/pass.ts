@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server"
  * Hands a request on to the server (api/), so that the browser sees one address only: sign-in cookies stay on it, and
  * the server alone decides who may see what. Read when it is asked, so one build runs on staging and in production.
  */
-const KEEP = ["cookie", "origin", "content-type", "accept", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"], DROP = new Set(["connection", "keep-alive", "transfer-encoding", "content-encoding", "content-length", "set-cookie"])
+const KEEP = ["cookie", "origin", "content-type", "accept", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "x-wc-webhook-signature", "x-signature-256"], DROP = new Set(["connection", "keep-alive", "transfer-encoding", "content-encoding", "content-length", "set-cookie"])
 export async function pass(request: NextRequest, path: string): Promise<Response> {
   const headers = new Headers(), body = request.method === "GET" || request.method === "HEAD" ? undefined : request.body
   for (const name of KEEP) { const value = request.headers.get(name); if (value) headers.set(name, value) }

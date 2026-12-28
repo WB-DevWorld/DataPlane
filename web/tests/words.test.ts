@@ -1,6 +1,7 @@
-import { expect, it } from "vitest"
+import { NextRequest } from "next/server"
+import { expect, it, vi } from "vitest"
 import { changed, stepFor, withLook } from "../src/lib/look"
-import { safePath } from "../src/lib/pass"
+import { pass, safePath } from "../src/lib/pass"
 import { count, money, moved, percent } from "../src/lib/words"
 
 it("never shows an unknown figure as zero", () => { for (const say of [count, money, percent]) { expect(say(null)).toBe("–"); expect(say(0)).not.toBe("–") } })
@@ -9,3 +10,9 @@ it("keeps the filters from screen to screen, and only the filters", () => expect
 it("goes back to the first page when a filter changes", () => { expect(changed(new URLSearchParams("page=4&channel=till"), { channel: null, brand: "A & B" })).toBe("brand=A+%26+B"); expect(changed(new URLSearchParams("page=4"), { page: 5 })).toBe("page=5") })
 it("cuts long times more coarsely", () => expect([7, 90, 365].map(stepFor)).toEqual(["day", "week", "month"]))
 it("hands on no path that climbs out", () => { expect(safePath(["sales", "time"])).toBe("/sales/time"); expect(safePath(["..", "x"])).toBeNull(); expect(safePath(["a/../b"])).toBe("/a%2F..%2Fb") })
+it("hands on the signature of a call and its very bytes, and no other header", async () => {
+  const bytes = new Uint8Array([0, 255, 13, 10]); let came: { headers: Headers; body: Uint8Array } | null = null
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => { came = { headers: init.headers as Headers, body: new Uint8Array(await new Response(init.body).arrayBuffer()) }; return Response.json({ ok: true }) })
+  try { await pass(new NextRequest("http://x.example/api/hooks/1", { method: "POST", body: bytes, headers: { "x-wc-webhook-signature": "s1", "x-signature-256": "s2", "x-forwarded-for": "1.2.3.4" } }), "/hooks/1") } finally { vi.unstubAllGlobals() }
+  expect(Object.fromEntries(came!.headers)).toEqual({ "x-wc-webhook-signature": "s1", "x-signature-256": "s2" }); expect(came!.body).toEqual(bytes)
+})

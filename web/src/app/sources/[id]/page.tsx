@@ -9,8 +9,9 @@ import { Card, Head, Mark, Note, Ready } from "@/parts/basic"
 import { Runs } from "@/parts/runs"
 import { SourceForm } from "@/parts/source-form"
 import { Upload } from "@/parts/upload"
+import { Webhook } from "@/parts/webhook"
 
-type One = { id: number; kind: string; name: string; shop: string | null; active: boolean; settings: Record<string, string>; reading: Record<string, unknown>; secretsSet: string[] }
+type One = { id: number; kind: string; name: string; shop: string | null; active: boolean; settings: Record<string, string>; reading: Record<string, unknown>; secretsSet: string[]; webhook: boolean; webhookAt: string | null }
 export default function OneSource() {
   const id = Number(useParams<{ id: string }>().id), one = useGet<One>(`/sources/${id}`), kinds = useGet<Kind[]>("/sources/kinds"), all = useGet<Source[]>("/sources"), [turn, next] = useState(0), [edit, setEdit] = useState(false), [said, say] = useState<{ ok: boolean; words: string } | null>(null), [busy, work] = useState("")
   const go = async (name: string, what: () => Promise<{ ok: boolean; words: string } | void>) => { work(name); say(null); try { const r = await what(); if (r) say(r); one.again(); all.again(); next((n) => n + 1) } catch (e) { say({ ok: false, words: (e as Error).message }) } work("") }
@@ -24,5 +25,6 @@ export default function OneSource() {
           <span className="flex items-center gap-2 text-xs text-soft">{d?.last_good_at && `Fetched ${ago(d.last_good_at)}`}{d?.data_until && `, up to ${day(d.data_until)}`}{d && <Mark tone={FRESH[d.freshness][0]}>{FRESH[d.freshness][1]}</Mark>}</span>
           <select aria-label={`How often: ${o.label}`} className="box" disabled={!d || Boolean(busy)} value={d?.every_minutes ?? ""} onChange={(e) => go(o.name, async () => { await send(`/sources/${id}/${o.name}`, { everyMinutes: e.target.value ? Number(e.target.value) : null }, "PATCH") })}>{!EVERY.some(([m]) => m === String(d?.every_minutes ?? "")) && <option value={d!.every_minutes!}>Every {d!.every_minutes} minutes</option>}{EVERY.map(([m, w]) => <option key={m} value={m}>{w}</option>)}</select>
           <button className="btn" disabled={!s.active || Boolean(busy)} onClick={() => go(o.name, async () => { await send(`/sources/${id}/${o.name}/fetch`) })}>Fetch now</button></li> })}</ul></Card>}
+      {s.kind !== "files" && <Webhook source={id} on={s.webhook} at={s.webhookAt} again={one.again} />}
       <Runs source={id} turn={turn} /></div></>}</Ready></>
 }

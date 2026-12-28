@@ -7,7 +7,7 @@ import { refuse } from "../base/refuse.js"
 const day = z.iso.date()
 export const LookShape = z.object({
   channel: z.enum(["all", "till", "online"]).default("all"), from: day.optional(), to: day.optional(), /** Instead of dates: so many days, or the month or year, up to the newest data. A saved view with it moves along. */ last: z.union([z.enum(["month", "year", "all"]), z.coerce.number().int().min(1).max(3650)]).optional(), compare: z.enum(["before", "year", "none"]).default("before"),
-  category: z.string().max(200).optional(), brand: z.string().max(200).optional(), payment: z.string().max(200).optional(), place: z.string().max(200).optional(),
+  category: z.string().max(200).optional(), brand: z.string().max(200).optional(), payment: z.string().max(200).optional(), place: z.string().max(200).optional(), status: z.string().max(60).optional(), shop: z.string().max(60).optional(), supplier: z.string().max(200).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).default("GHS"),
 })
 export type Asked = z.output<typeof LookShape>
@@ -23,6 +23,9 @@ const yearBack = (d: string) => { const [y, m, dd] = d.split("-").map(Number) as
 export async function look<T>(db: Database, person: Person, asked: Asked, work: (tx: Tx, look: Look) => Promise<T>): Promise<T> {
   const may = channelsOf(person)
   if (asked.channel !== "all" && may.length && !may.includes(asked.channel)) refuse(`Your role doesn't include the ${asked.channel === "till" ? "physical store" : "online store"}.`, 403)
+  // Refused in words, so that nobody takes an unfiltered figure for a filtered one.
+  if ((asked.payment || asked.place || asked.status || asked.shop) && !person.rights.has("sales.money")) refuse("Your role doesn't include these filters on orders.", 403)
+  if (asked.supplier && !person.rights.has("costs.see")) refuse("Your role doesn't include suppliers.", 403)
   const channels = asked.channel === "all" ? may : may.filter((c) => c === asked.channel), reach = reachOf(person, channels)
   return db.read(reach, async (tx) => {
     // Somebody without sales rights must not learn from the dates when the last sale was.
@@ -37,13 +40,20 @@ export async function look<T>(db: Database, person: Person, asked: Asked, work: 
 }
 /** What every answer says about itself, so that a figure never stands without its filters. */
 export const told = (l: Look) => ({ channel: l.channel, channels: l.channels, from: l.from, to: l.to, days: l.days, before: l.before, compare: l.compare, currency: l.currency, usual: l.usual, newest: l.newest,
-  last: l.last ?? null, category: l.category ?? null, brand: l.brand ?? null, payment: l.payment ?? null, place: l.place ?? null })
+  last: l.last ?? null, category: l.category ?? null, brand: l.brand ?? null, payment: l.payment ?? null, place: l.place ?? null, status: l.status ?? null, shop: l.shop ?? null, supplier: l.supplier ?? null })
 
 /** Collects values for a statement: `$${n(value)}`. */
 export function values() { const all: unknown[] = []; return { all, $: (v: unknown) => `$${all.push(v)}` } }
-/** Products of the chosen category or brand. Empty when neither is chosen. */
+/** Products of the chosen category, brand or supplier. Empty when none is chosen. */
 export function productsWhere(l: Look, $: (v: unknown) => string, id = "product_id") {
-  return [...(l.category ? [`${id} in (select product_id from facts.product_categories where category = ${$(l.category)})`] : []), ...(l.brand ? [`${id} in (select id from facts.products where brand = ${$(l.brand)})`] : [])]
+  return [...(l.category ? [`${id} in (select product_id from facts.product_categories where category = ${$(l.category)})`] : []), ...(l.brand ? [`${id} in (select id from facts.products where brand = ${$(l.brand)})`] : []),
+    // A cost price can belong to a size or colour; the supplier is then the whole product's.
+    ...(l.supplier ? [`${id} in (select coalesce(p.parent_id, p.id) from facts.costs k join facts.products p on p.id = k.product_id where k.supplier = ${$(l.supplier)})`] : [])]
+}
+/** What was chosen about whole orders. For the table of orders itself, or, with `id`, for lines and refunds that belong to one. */
+export function ordersWhere(l: Look, $: (v: unknown) => string, id?: string) {
+  const own = (["payment", "place", "status", "shop"] as const).flatMap((k) => (l[k] ? [`${k} = ${$(l[k])}`] : []))
+  return id && own.length ? [`${id} in (select id from facts.orders where ${own.join(" and ")})`] : own
 }
 export const share = (part: number, whole: number) => (whole ? part / whole : null)
 /** Null when there is nothing to compare with: from nothing to something is no percentage. */

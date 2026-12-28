@@ -7,12 +7,13 @@ import { Sessions } from "./access/session.js"
 import { SignInController } from "./access/sign-in.controller.js"
 import { Database } from "./base/database.js"
 import { INSIGHT } from "./insight/index.js"
+import { HooksController } from "./intake/hooks.controller.js"
 import { Runner } from "./intake/runner.js"
 import { SourcesController } from "./intake/sources.controller.js"
 import { UploadsController } from "./intake/uploads.controller.js"
 
 @Module({
-  controllers: [SignInController, PeopleController, UploadsController, SourcesController, ...INSIGHT],
+  controllers: [SignInController, PeopleController, UploadsController, SourcesController, HooksController, ...INSIGHT],
   providers: [Database, Sessions, Actions, Runner, { provide: APP_GUARD, useClass: Guard }],
 })
 export class AppModule {}

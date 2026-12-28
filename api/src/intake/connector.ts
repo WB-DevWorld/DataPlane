@@ -1,7 +1,7 @@
 import type { Given, Reading, RecordKind } from "./records.js"
 
 /** One box on the form that adds a source. */
-export type Setting = { name: string; label: string; help?: string; type: "text" | "address" | "secret" | "choice" | "number" | "long text"; choices?: { value: string; label: string }[]; needed?: boolean; usual?: string }
+export type Setting = { name: string; label: string; help?: string; type: "text" | "address" | "secret" | "choice" | "number" | "long text"; choices?: { value: string; label: string }[]; needed?: boolean; usual?: string; /** The key goes where this says, as with every address: whoever changes it types the key again. */ leads?: boolean }
 
 /** One thing a source can deliver, such as orders. */
 export type Offer = { name: string; label: string; record: RecordKind; /** Usual pause between two fetches. Null: only by hand. */ everyMinutes: number | null; /** For the person: how old the newest data normally is. */ delay?: string; /** Offers that must be fetched before this one. */ after?: string[] }
@@ -17,7 +17,7 @@ export type Work = {
  * One page of what a source delivered. `original` is kept as it came. After the batch is stored, `cursor` is kept too,
  * in the same transaction: a fetch that breaks goes on from there, and nothing is missed or counted twice.
  */
-export type Batch = { rows: Given[]; record?: RecordKind; original?: { name: string; bytes: Uint8Array }; cursor?: unknown; /** The newest moment the data speaks of. */ until?: string; reading?: Partial<Reading>; /** For products in orders or refunds: these are all lines of the orders they name, so a line that was taken out of an order goes here too. */ whole?: boolean; /** For refunds: these are all refunds of these orders, so one that was deleted goes here too. */ allOf?: string[] }
+export type Batch = { rows: Given[]; record?: RecordKind; original?: { name: string; bytes: Uint8Array }; cursor?: unknown; /** The newest moment the data speaks of. */ until?: string; reading?: Partial<Reading>; /** For products in orders or refunds: these are all lines of the orders they name, so a line that was taken out of an order goes here too. */ whole?: boolean; /** For refunds: these are all refunds of these orders, so one that was deleted goes here too. */ allOf?: string[]; /** For visits: these are all rows of these days, so a row the source no longer has goes here too. */ days?: string[] }
 
 /**
  * A kind of source. Adding one: a file in kinds/, and its line in kinds/index.ts. Screens, schedules, checks, history,

@@ -1,28 +1,14 @@
-import { importPKCS8, SignJWT } from "jose"
 import { type Batch, type Connector, type Offer, Trouble, type Work } from "../connector.js"
 import { pathOf } from "../records.js"
-import { addDays, ask, dayOf, given, isFault, type Json, orSay, slices } from "./ask.js"
+import { addDays, ask, dayOf, given, isFault, type Json, slices } from "./ask.js"
+import { serviceAccount } from "./google.js"
 
-const MOST = 25_000, AGAIN = 2, TOKENS = "https://oauth2.googleapis.com/token"
+const MOST = 25_000, AGAIN = 2
 type Found = { keys?: string[]; clicks: number; impressions: number; position?: number }
 type Ask = (first: string, last: string, dimensions: string[]) => Promise<Found[]>
 
-/** Signs in with the key file, and again when the pass is nearly over: a first fetch can last longer than its hour. */
 function google(work: Work): { ask: Ask; email: string } {
-  let key: { client_email?: string; private_key?: string }
-  try { key = JSON.parse(work.secrets.key ?? "") } catch { throw new Trouble("The key must be the whole JSON file that Google gave, from { to }.") }
-  if (!key?.client_email || !key.private_key) throw new Trouble("This JSON is no key of a service account: client_email or private_key is missing.")
-  const email = key.client_email, property = work.settings.property!.trim(), site = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`
-  let pass = "", until = 0
-  const signIn = async () => {
-    if (+work.now() < until) return pass
-    const now = Math.floor(+work.now() / 1000), rsa = await importPKCS8(key.private_key!, "RS256").catch(() => { throw new Trouble("The private key in the JSON file can't be read. Copy the whole file again.") })
-    const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/webmasters.readonly" }).setProtectedHeader({ alg: "RS256", typ: "JWT" }).setIssuer(email).setAudience(TOKENS).setIssuedAt(now).setExpirationTime(now + 3600).sign(rsa)
-    const { data } = await orSay(ask(work, TOKENS, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString() }), "Google refuses this key. It may have been deleted or switched off: make a new one for the service account.")
-    if (!data?.access_token) throw new Trouble("Google gave no pass for this key.")
-    pass = data.access_token; until = +work.now() + 50 * 60_000
-    return pass
-  }
+  const { email, signIn } = serviceAccount(work, "webmasters.readonly"), property = work.settings.property!.trim(), site = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`
   return { email, ask: async (startDate, endDate, dimensions) => {
     const all: Found[] = []
     for (let startRow = 0; ; startRow += MOST) {

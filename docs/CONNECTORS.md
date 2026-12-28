@@ -15,10 +15,11 @@ Rules for `pull`:
 - When the pages can shift while you read, go on from the last moment seen (`onward` in `ask.ts`), not from a page number.
 - Look back a little at the end, so that late changes still arrive.
 - One question can fill several records: a batch may name its own `record`. Give what is pointed at first: orders, then their lines.
+- When a source moves figures from one row of a day to another, name the day in `days`, so that the old row goes away (visits only).
 - Ask only for the fields you need. Never deliver names, phones, emails or addresses of customers.
-- Use only `work.fetch`. Throw `Trouble` with words a person can act on, and never put a key in an address or in a message.
+- Use only `work.fetch`. A connection of another kind goes to the address that `resolve` in `network.ts` gives, and nowhere else. A setting that says where a key goes, and is no web address, is marked `leads`. Throw `Trouble` with words a person can act on, and never put a key in an address or in a message.
 
-`ask.ts` holds small helpers and is no source by itself.
+`ask.ts` holds small helpers and `google.ts` the sign-in for Google; they are no sources by themselves.
 
 ## WooCommerce shop
 
@@ -63,6 +64,17 @@ Fetched for each day: totals, pages, searches, devices and countries, from web s
 - Addresses that differ only after `?` or `#`, or only in the host, are one page here; their figures are added up.
 - Searches are kept without the page. Both forms together would be counted twice.
 
+## Google Analytics 4
+
+**Key:** in Google Cloud, switch on the Google Analytics Data API, make a service account without any role, and make a JSON key for it. In Google Analytics, add its email address under Admin > Property access management with the role **Viewer**. We ask only for the scope `analytics.readonly`. The property number is the one with digits only, not the code that begins with `G-`.
+
+Fetched for each day until yesterday: visits (`sessions`), visitors (`totalUsers`) and page views, by country, device and channel (`sessionDefaultChannelGroup`). The first fetch begins with the first day that has visits. Google has no mark for a final day and still corrects the newest ones, so the last 3 days are read again each time.
+
+- Don't add up visitors: one person with two devices, or on two days, is in two rows.
+- Google may leave out very small groups or put rare ones together as `(other)`. What it doesn't know it calls `(not set)`.
+- Days are days in the time zone of the property.
+- If the same website also comes from Umami, they are two websites here. The page with visits shows the one with more.
+
 ## Cloudflare
 
 **Key:** My Profile > API Tokens > Create Token > Custom token, with **Account Analytics: Read** and nothing else, limited to the account that is needed. The Zone ID stands on the website's Overview page.
@@ -80,3 +92,29 @@ Fetched for each day (in UTC), until yesterday: visits, visitors and page views,
 **Key:** if one is needed, one that may only read. It is sent in the header you name. An address that holds a key is refused.
 
 Fetches one whole list each time. It takes one page: a service that cuts its list into pages needs a connector of its own. Switch on the one offer that fits; *Test* says which do. Only named columns are stored.
+
+## Other web address (XML)
+
+Like JSON or CSV above, with the name of the element that is repeated, such as `item`. A column is the name of an element inside it, written exactly as in the file (`g:price`); an attribute has `@` before its name (`@id`). Names that a file defines for itself (entities) are never filled in, so a small file can't grow into a huge one, and no other file can be read through it.
+
+## Database (PostgreSQL, MySQL, MariaDB)
+
+**Key:** a user of its own who may only read, and only the tables or views that are needed.
+
+One `SELECT` statement is asked and all its rows are fetched each time, 1,000 at a time. Give the columns our names in the statement, or name them in the settings. Then switch on the one offer that fits.
+
+- It only reads: the database itself is told so (a read-only transaction), and it takes one statement only. That is a second lock, not the first: some functions and rights of a database reach further, so the user's own rights matter most.
+- PostgreSQL may work 2 minutes on each part of the rows, MySQL and MariaDB 5 minutes on all of them, our storing included.
+- With TLS the certificate must be valid for the server's name. If the provider has a certificate authority of its own, paste its CA certificate. Without TLS others on the way can read the password and the data: only for a database in our own network.
+- A database inside our own network must be named on the server with its port: `INNER_HOSTS=db.internal:5432`.
+- A moment without a time zone is taken as Ghana's time (UTC).
+- Faults are said in our words, with the code of the database only. Its own words can hold values from its tables.
+
+## Webhooks
+
+Every source that fetches can also be called by the other system when something is new. On the page of the source, choose **Webhook > Switch on**. The address is `https://<our address>/api/hooks/<number of the source>`; the secret is shown once.
+
+- The call must be signed: HMAC-SHA256 of the body with the secret, as base64 in `X-WC-Webhook-Signature`, or as hex in `X-Signature-256`, with or without `sha256=`. The body may have 1 MB.
+- What is sent is neither believed nor stored. A good call only puts everything that is switched on for this source on the waiting list, like *Fetch now*, at most once a minute. Calls in between are answered and dropped, so keep a schedule too: it brings what they spoke of.
+- A wrong signature, an unknown source and a source without a secret all get the same answer, 401.
+- **WooCommerce:** Settings > Advanced > Webhooks > Add webhook, one for *Order updated* and one for *Product updated*, both with this address and secret. When it is saved, WooCommerce sends a test without a signature. We refuse it, so WooCommerce shows a fault with 401 once; real calls are signed. It switches a webhook off by itself after more than 5 failed calls in a row.

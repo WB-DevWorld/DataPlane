@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common"
+import { Body, Controller, Delete, Get, Inject, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common"
+import { randomBytes } from "node:crypto"
 import { z } from "zod"
 import { Actions } from "../access/actions.js"
 import { Me, Needs } from "../access/guard.js"
@@ -49,7 +50,8 @@ export class SourcesController {
 
   @Needs("sources.manage") @Get(":id") async one(@Param("id", ParseIntPipe) id: number) {
     const s = await this.need(id), { reading, ...settings } = s.settings as Record<string, unknown>
-    return { id: s.id, kind: s.kind, name: s.name, shop: s.shop, active: s.active, settings, reading: reading ?? {}, secretsSet: s.secret ? Object.keys(open(s.secret, s.id)) : [] }
+    const [hook] = await this.db.query<{ is: boolean; at: Date | null }>("select hook is not null as is, hook_at as at from intake.sources where id = $1", [id])
+    return { webhook: hook!.is, webhookAt: hook!.at, id: s.id, kind: s.kind, name: s.name, shop: s.shop, active: s.active, settings, reading: reading ?? {}, secretsSet: s.secret ? Object.keys(open(s.secret, s.id)) : [] }
   }
   @Needs("sources.manage") @Post() async add(@Me() me: Person, @Body(new Shape(NewSource)) given: z.output<typeof NewSource>) {
     const kind = kindOf(given.kind)!
@@ -73,8 +75,8 @@ export class SourcesController {
     const secrets = given.secrets ? { ...open(s.secret, id), ...given.secrets } : null, { reading, ...old } = s.settings as Record<string, unknown>
     if (given.settings || secrets) fits(kind, (given.settings ?? old) as Record<string, string>, secrets ?? {}, false)
     // A key goes only to the address it was typed for: whoever changes the address types the key again.
-    const moved = given.settings && kind.settings.some((f) => f.type === "address" && given.settings![f.name] !== old[f.name])
-    if (moved && Object.keys(open(s.secret, id)).some((name) => !given.secrets?.[name])) refuse("The address is new, so type the key again.")
+    const moved = given.settings && kind.settings.some((f) => (f.type === "address" || f.leads) && given.settings![f.name] !== old[f.name] && (given.settings![f.name] || old[f.name]))
+    if (moved && Object.keys(open(s.secret, id)).some((name) => !given.secrets?.[name])) refuse("The way to the source is new, so type the key again.")
     await this.db.query("update intake.sources set name = coalesce($2, name), active = coalesce($3, active), settings = $4, secret = coalesce($5, secret) where id = $1",
       [id, given.name ?? null, given.active ?? null, { ...(given.settings ?? old), reading: given.reading ?? reading ?? {} }, secrets ? seal(secrets, id) : null])
     await this.actions.note(me, "source changed", { id, name: s.name, changed: Object.keys(given), ...(given.active === undefined ? {} : { active: given.active }) })
@@ -83,8 +85,22 @@ export class SourcesController {
   /** Forgets the key and stops fetching. What was brought stays. */
   @Needs("sources.manage") @Post(":id/disconnect") async disconnect(@Me() me: Person, @Param("id", ParseIntPipe) id: number) {
     const s = await this.need(id)
-    await this.db.query("update intake.sources set secret = null, active = false where id = $1", [id])
+    await this.db.query("update intake.sources set secret = null, hook = null, active = false where id = $1", [id])
     await this.actions.note(me, "source disconnected", { id, name: s.name })
+    return { ok: true }
+  }
+  /** A new secret for calls from another system. It is shown this once; an earlier one stops working. */
+  @Needs("sources.manage") @Post(":id/webhook") async newHook(@Me() me: Person, @Param("id", ParseIntPipe) id: number) {
+    const s = await this.need(id), secret = randomBytes(32).toString("base64url")
+    if (!kindOf(s.kind)?.offers.length) refuse("Nothing is fetched from this source, so nobody needs to call.")
+    await this.db.query("update intake.sources set hook = $2, hook_at = null where id = $1", [id, seal({ hook: secret }, id)])
+    await this.actions.note(me, "webhook secret made", { id, name: s.name })
+    return { secret, path: `/api/hooks/${id}` }
+  }
+  @Needs("sources.manage") @Delete(":id/webhook") async noHook(@Me() me: Person, @Param("id", ParseIntPipe) id: number) {
+    const s = await this.need(id)
+    await this.db.query("update intake.sources set hook = null where id = $1", [id])
+    await this.actions.note(me, "webhook switched off", { id, name: s.name })
     return { ok: true }
   }
   @Needs("sources.manage") @Post(":id/test") async test(@Param("id", ParseIntPipe) id: number) {

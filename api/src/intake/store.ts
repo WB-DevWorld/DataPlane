@@ -156,6 +156,12 @@ export async function dropRefunds(client: pg.PoolClient, orders: readonly string
   await client.query(`insert into intake.before (run_id, record, key, was) select $4, 'refund_lines', concat_ws(' ', l.refund_id, l.line), to_jsonb(l) from facts.refund_lines l where l.refund_id in (select r.id ${which})`, [...gone, at.runId])
   await client.query(`with gone as (delete from facts.refunds where id in (select r.id ${which}) returning *) insert into intake.before (run_id, record, key, was) select $4, 'refunds', concat_ws(' ', shop, number), to_jsonb(gone) from gone`, [...gone, at.runId])
 }
+/** Takes out visits of these days that the source no longer has. How they were is kept. */
+export async function dropVisits(client: pg.PoolClient, days: readonly string[], rows: Clean[], at: Place) {
+  await client.query(`with given as (select * from jsonb_to_recordset($1) as x(day date, country text, device text, came_from text)),
+      gone as (delete from facts.visits v where site = $2 and day = any($3::date[]) and not exists (select from given g where (g.day, g.country, g.device, g.came_from) = (v.day, v.country, v.device, v.came_from)) returning v.*)
+    insert into intake.before (run_id, record, key, was) select $4, 'visits', concat_ws(' ', site, day, country, device, came_from), to_jsonb(gone) from gone`, [JSON.stringify(rows.map(({ row }) => row)), at.reading.property, days, at.runId])
+}
 /** Columns that are made from a field with another name. */
 const FROM: Record<string, string> = { path: "address", parent_number: "parent", product_number: "product", choice_number: "choice" }
 /** Not worth a "changed": they differ each time without the record being another. */

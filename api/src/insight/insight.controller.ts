@@ -20,7 +20,7 @@ const Time = LookShape.extend({ step: z.enum(["day", "week", "month"]).default("
 const Products = LookShape.extend({ ...paged, sort: z.enum(PRODUCT_SORTS as [string, ...string[]]).optional(), show: z.enum(PRODUCT_SHOW).optional() })
 const Orders = LookShape.extend({ ...paged, sort: z.enum(["newest", "oldest", "largest", "smallest"]).optional(), product: id.optional(), all: z.enum(["yes"]).optional() })
 const Search = LookShape.extend({ ...paged, sort: z.enum(SEARCH_SORTS as [string, ...string[]]).optional(), chance: z.enum(Object.keys(CHANCES) as [string, ...string[]]).optional(), product: id.optional(), property: z.string().max(200).optional() })
-const Pairs = LookShape.extend({ ...paged, product: id.optional() }), Ranked = LookShape.extend({ ...paged, part: z.string().max(100).optional() })
+const Pairs = LookShape.extend({ ...paged, product: id.optional() }), Ranked = LookShape.extend({ ...paged, part: z.string().max(100).optional(), top: z.coerce.number().int().min(1).max(1000).optional() })
 
 /** Every table a person can page through or download: one function for both, so a download can't show more than the screen. */
 const TABLES: Record<string, { needs: Right[]; shape: z.ZodType<Asked & { page: number; size: number }>; rows(tx: Tx, l: Look, a: never, me: Person): Promise<{ whole: number; rows: Record<string, unknown>[] }> }> = {
@@ -42,7 +42,8 @@ export class InsightController {
   @AnyPerson() @Get("filters") filters(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) {
     return this.answer(me, a, async (tx, l) => ({
       categories: await tx.query("select category as name, count(*)::int as products from facts.product_categories group by 1 order by 1"), brands: (await tx.query("select brand as name, count(*)::int as products from facts.products where brand is not null and parent_id is null group by 1 order by 1")),
-      ...(l.reach.sales === "money" ? { payments: (await tx.query("select distinct payment as name from facts.orders where payment is not null order by 1")).map((r) => r.name), places: (await tx.query("select distinct place as name from facts.orders where place is not null order by 1")).map((r) => r.name), currencies: (await tx.query("select currency as name from facts.orders where counted group by 1 order by count(*) desc")).map((r) => r.name) } : { payments: [], places: [], currencies: [] }),
+      ...(l.reach.sales === "money" ? { payments: (await tx.query("select distinct payment as name from facts.orders where payment is not null order by 1")).map((r) => r.name), places: (await tx.query("select distinct place as name from facts.orders where place is not null order by 1")).map((r) => r.name), currencies: (await tx.query("select currency as name from facts.orders where counted group by 1 order by count(*) desc")).map((r) => r.name), statuses: await tx.query("select status as name, bool_or(counted) as counted from facts.orders group by 1 order by count(*) desc"), shops: (await tx.query("select distinct shop as name from facts.orders order by 1")).map((r) => r.name) } : { payments: [], places: [], currencies: [], statuses: [], shops: [] }),
+      suppliers: l.reach.costs ? (await tx.query("select distinct supplier as name from facts.costs where supplier is not null order by 1")).map((r) => r.name) : [],
       covers: l.reach.sales === "none" ? [] : await tx.query(`select channel, min(day) as first, max(day) as last, count(distinct ${l.reach.sales === "money" ? "id" : "order_id"})::int as orders from ${l.reach.sales === "money" ? "facts.orders where counted" : "facts.units"} group by 1`),
     }))
   }
@@ -81,7 +82,7 @@ export class InsightController {
     const all = { ...asked, page: 1, size: MOST_ROWS }
     const { look: l, data } = await this.answer(me, all, (tx, l) => t.rows(tx, l, all as never, me)), columns = [...new Set(data.rows.flatMap((r) => Object.keys(r)))]
     await this.actions.note(me, "downloaded", { table: name, as, rows: data.rows.length, channel: l.channel, from: l.from, to: l.to })
-    const about: [string, string][] = [["Table", name], ["Channel", l.channel === "all" ? "All channels" : l.channel === "till" ? "Physical store" : "Online store"], ["From", l.from], ["To", l.to], ...(["category", "brand", "payment", "place", "currency"] as const).flatMap((k): [string, string][] => (l[k] ? [[k, l[k]!]] : [])), ["Rows", `${data.rows.length} of ${data.whole}`], ["Made", new Date().toISOString()], ["By", me.name]]
+    const about: [string, string][] = [["Table", name], ["Channel", l.channel === "all" ? "All channels" : l.channel === "till" ? "Physical store" : "Online store"], ["From", l.from], ["To", l.to], ...(["category", "brand", "supplier", "payment", "place", "status", "shop", "currency"] as const).flatMap((k): [string, string][] => (l[k] ? [[k, l[k]!]] : [])), ["Rows", `${data.rows.length} of ${data.whole}`], ["Made", new Date().toISOString()], ["By", me.name]]
     answer.setHeader("content-type", as === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     answer.setHeader("content-disposition", `attachment; filename="${name}-${l.channel}-${l.from}-${l.to}.${as}"`)
     answer.end(as === "csv" ? csv(data.rows, columns) : await excel(data.rows, columns, about))

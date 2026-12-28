@@ -10,7 +10,7 @@ const NEEDS = "needs"
 export const Needs = (...rights: Right[]) => applyDecorators(SetMetadata(NEEDS, rights))
 /** For every person with a role, whatever it is. */
 export const AnyPerson = () => SetMetadata(NEEDS, [])
-/** For everybody, signed in or not: only sign-in itself and the health check. */
+/** For everybody, signed in or not: only sign-in itself, the health check, and calls of other systems, which are signed instead. */
 export const Everybody = () => SetMetadata(NEEDS, "everybody")
 export const Me = createParamDecorator((_: unknown, context: ExecutionContext) => context.switchToHttp().getRequest<Request & { person: Person }>().person)
 
