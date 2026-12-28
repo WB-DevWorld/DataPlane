@@ -1,10 +1,11 @@
 "use client"
-import { ArrowLeftRight, Bookmark, ChartColumn, CircleCheckBig, ClipboardCheck, Database, Globe, HeartPulse, LayoutDashboard, LogOut, type LucideIcon, Megaphone, Menu, Package, Receipt, Search, ShoppingBasket, Store, Trophy, Users, Warehouse, X } from "lucide-react"
+import { ArrowLeftRight, Bookmark, ChartColumn, CircleCheckBig, ClipboardCheck, Database, Globe, HeartPulse, LayoutDashboard, LogOut, type LucideIcon, Megaphone, Menu, Monitor, Moon, Package, Receipt, Search, ShoppingBasket, Store, Sun, Trophy, Users, Warehouse, X } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react"
 import { call, type Me, send, useGet } from "@/lib/api"
 import { withLook } from "@/lib/look"
+import { choose, now, type Theme, THEMES } from "@/lib/theme"
 import { cx, Note, Ready } from "./basic"
 import { Filters } from "./filters"
 
@@ -48,6 +49,12 @@ function Door({ v, fault }: { v: Visitor; fault?: string | undefined }) {
   return <div className="mt-4"><p className="mb-4 text-soft">Sales, products and search in one place. For staff only.</p><a className="btn btn-main w-full" href="/auth/sign-in">Sign in with AccessLobby</a></div>
 }
 const SignOut = () => <form method="post" action="/auth/sign-out"><button className="btn w-full justify-start"><LogOut aria-hidden className="size-4" /> Sign out</button></form>
+const LOOKS = { light: ["Light", Sun], dark: ["Dark", Moon], system: ["System", Monitor] } as const
+function Colours() {
+  const [theme, set] = useState<Theme>("system")
+  useEffect(() => set(now()), [])
+  return <fieldset className="mb-3 flex rounded-md border border-line p-0.5"><legend className="sr-only">Colours</legend>{THEMES.map((t) => { const [name, Icon] = LOOKS[t]; return <label key={t} className={cx("flex flex-1 cursor-pointer items-center justify-center gap-1 rounded px-1.5 py-1 text-xs has-focus-visible:outline-2 has-focus-visible:outline-accent", theme === t ? "bg-quiet font-medium" : "text-soft hover:text-ink")}><input type="radio" name="colours" className="sr-only" checked={theme === t} onChange={() => { choose(t); set(t) }} /><Icon aria-hidden className="size-3.5" />{name}</label> })}</fieldset>
+}
 
 function Frame({ me, children }: { me: Me; children: ReactNode }) {
   const path = usePathname(), params = useSearchParams(), [open, set] = useState(false), here = SCREENS.find((s) => (s.href === "/" ? path === "/" : path === s.href || path.startsWith(`${s.href}/`)))
@@ -60,7 +67,7 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
       <p className="mb-3 hidden items-center gap-2 px-2 pt-1 font-semibold lg:flex"><ChartColumn aria-hidden className="size-5 text-accent" /> Data platform</p>
       <nav aria-label="Screens">{GROUPS.map((g) => { const mine = SCREENS.filter((s) => s.group === g && (!s.needs || me.rights.includes(s.needs)) && (s.href !== "/compare" || me.channels.length > 1)); return mine.length ? <div key={g} className="mb-3"><p className="px-2 pb-1 text-xs text-soft">{g}</p>{mine.map(({ href, name, icon: Icon }) => <Link key={href} href={withLook(href, params)} aria-current={here?.href === href ? "page" : undefined} className={cx("flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-quiet", here?.href === href && "bg-quiet font-medium")}><Icon aria-hidden className="size-4 text-soft" />{name}</Link>)}</div> : null })}</nav>
       <Views />
-      <div className="mt-auto border-t border-line pt-3"><p className="px-2 font-medium">{me.name}</p><p className="mb-2 px-2 text-xs text-soft">{me.roleName}</p><SignOut /></div>
+      <div className="mt-auto border-t border-line pt-3"><Colours /><p className="px-2 font-medium">{me.name}</p><p className="mb-2 px-2 text-xs text-soft">{me.roleName}</p><SignOut /></div>
     </aside>
     <main id="main" className="min-w-0 p-4 lg:p-6">{allowed ? <>{here?.filters && !/^\/orders\/./.test(path) && <Filters screen={here} />}{children}</> : <Note>Your role doesn&apos;t include this screen.</Note>}</main>
   </div>
