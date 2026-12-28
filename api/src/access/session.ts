@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import { timingSafeEqual } from "node:crypto"
+import { createHash, timingSafeEqual } from "node:crypto"
 import { Database } from "../base/database.js"
 import { type AccessLobby, createAccessLobby, type SignInError } from "./kit/index.mjs"
 import { isRole, type Person, rightsOf, type Role, ROLES } from "./rights.js"
@@ -51,7 +51,24 @@ export class Sessions {
     const session = await this.kit.session(new Request("http://data.invalid", { headers: { cookie: cookie ?? "" } }))
     if (session.state === "signed-out") return { state: "out" }
     if (session.state !== "active") return { state: "unavailable" }
+    if ((await this.db.query("select from app.ended where print = $1", [this.print(cookie)])).length) return { state: "out" }
     return this.known(session.person)
+  }
+
+  /** Ends this session for good. The kit itself remembers that only until the server restarts. */
+  async end(request: Request): Promise<Response> {
+    const cookie = request.headers.get("cookie") ?? undefined, session = await this.kit.session(new Request(request.url, { headers: { cookie: cookie ?? "" } }))
+    // A cookie that was never ours is not worth a row. If AccessLobby doesn't answer, we don't learn how long this one lasts.
+    if (session.state !== "signed-out") {
+      await this.db.query("delete from app.ended where until < now()")
+      await this.db.query("insert into app.ended (print, until) values ($1, $2) on conflict do nothing", [this.print(cookie), session.state === "active" ? session.expiresAt : new Date(Date.now() + 30 * 86_400_000)])
+    }
+    return this.kit.signOut(request)
+  }
+  /** Of the bytes and not the letters: the same cookie can be written in more than one way. */
+  private print(cookie = "") {
+    const value = cookie.split(";").map((c) => c.split(/=(.*)/s)).find(([name]) => name!.trim() === this.kit.sessionCookie)?.[1]?.trim() ?? ""
+    return createHash("sha256").update(Buffer.concat(value.split(".").map((part) => Buffer.from(part, "base64url")))).digest()
   }
 
   /** Signing in says who somebody is. Only a row in app.people lets them see anything. */

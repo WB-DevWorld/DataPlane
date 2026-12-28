@@ -35,7 +35,7 @@ export class SignInController {
   async out(@Req() request: Asked, @Res() answer: Answer) {
     if (request.headers.origin !== process.env.ORIGIN) refuse("Open this from the application itself.", 403)
     if (practice()) return answer.clearCookie("practice", { path: "/" }).redirect(303, "/")
-    return pass(await this.sessions.kit.signOut(webRequest(request)), answer)
+    return pass(await this.sessions.end(webRequest(request)), answer)
   }
 
   /** For the start page: is somebody signed in, and if not, why not? */

@@ -46,7 +46,8 @@ Downloads go the same way as the screens and are written in the log of actions, 
 ## Keys and private data
 
 - Keys of sources are sealed (AES-256-GCM) with `SECRETS_KEY`, are never shown again, and must be typed again when the address of the
-  source changes.
+  source, its question or its columns change.
+- Signing out ends the session for good (`app.ended`): a copy of the cookie is worthless, also after a restart.
 - Sources can't lead to addresses inside our own network, unless the server names them in `INNER_HOSTS`.
 - A call from another system (webhook) must be signed with a secret of its source. It can only start a fetch; what it sends is not stored.
 - Names, phones, emails and addresses of customers are neither fetched nor stored as records. An uploaded file is kept as it came, so

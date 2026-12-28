@@ -2,11 +2,12 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { Sessions } from "../src/access/session.js"
 import { ORIGIN, start, type Started } from "./start.js"
 
 /** A pretend AccessLobby with the same addresses and answers, so that the whole way in is walked: page, code, token, entry, session. */
 const ADMIN = "11111111-1111-4111-8111-111111111111", STAFF = "22222222-2222-4222-8222-222222222222"
-let s: Started, lobby: Server, admitted = true, sessionActive = true, who = ADMIN, nonce = "", asked: string[] = []
+let s: Started, lobby: Server, admitted = true, sessionActive = true, who = ADMIN, nonce = "", asked: string[] = [], receipts = 0
 const jar = new Map<string, string>()
 
 beforeAll(async () => {
@@ -20,7 +21,7 @@ beforeAll(async () => {
     if (path === "/keys") return give({ keys: [jwk] })
     if (path === "/token") return give({ id_token: await token("data-test", { nonce, name: who === ADMIN ? "First Person" : "Second Person", email: "someone@example.com" }), access_token: await token("accesslobby-api", {}) })
     if (path === "/v1/application-entry") return admitted ? give({ contract: "accesslobby.app-entry.v0.1", clientId: "data-test", admitted: true }) : give({ error: "application_entry_denied" }, 403)
-    if (path === "/v1/me") return give({ contract: "accesslobby.identity.v0.1", person: { id: who, status: "active" }, peerSession: { contract: "accesslobby.peer-session.v0.1", receipt: (who === ADMIN ? "a" : "b").repeat(43), expiresAt: now + 500, checkAfterSeconds: 1, offlineGraceSeconds: 60 } })
+    if (path === "/v1/me") return give({ contract: "accesslobby.identity.v0.1", person: { id: who, status: "active" }, peerSession: { contract: "accesslobby.peer-session.v0.1", receipt: String(++receipts).padStart(43, "r"), expiresAt: now + 500, checkAfterSeconds: 1, offlineGraceSeconds: 60 } })
     if (path === "/v1/peer-sessions/status") return give({ contract: "accesslobby.peer-session.v0.1", active: sessionActive })
     give({}, 404)
   })
@@ -84,6 +85,10 @@ describe("signing in through AccessLobby", () => {
     expect((await go("/auth/sign-out", { method: "POST" })).status).toBe(303)
     for (const [k, v] of old) jar.set(k, v)
     expect((await go("/me")).status).toBe(401)
+    // A server that has just started, and the same cookie written with other last letters.
+    const [name, value] = [...old].find(([k]) => k === s.app.get(Sessions).kit.sessionCookie)!, parts = value.split("."), tag = parts.pop()!, letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", twin = [...parts, tag.slice(0, -1) + letters[letters.indexOf(tag.at(-1)!) + 1]].join(".")
+    for (const c of [`${name}=${value}`, `other=1; ${name}=${twin}`, ` ${name} = ${value} `]) expect((await new Sessions(s.db).visitor(c)).state, c.slice(0, 30)).toBe("out")
+    await signIn(ADMIN); expect((await go("/me")).status).toBe(200)
   })
   it("ends here when AccessLobby ends the session", async () => {
     who = STAFF; await s.db.query("update app.people set active = true where id = $1", [STAFF]); await signIn(STAFF)
