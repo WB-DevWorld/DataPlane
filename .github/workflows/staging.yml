@@ -46,6 +46,7 @@ jobs:
           export DB_ADMIN_PASSWORD=$(openssl rand -hex 32) DB_PASSWORD=$(openssl rand -hex 32) COOKIE_SECRET=$(openssl rand -hex 32) SECRETS_KEY=$(openssl rand -base64 32)
           docker compose up -d --no-build --wait --wait-timeout 180 || { docker compose logs --tail 60; exit 1; }
           curl -fsS http://127.0.0.1:3000/healthz | tee /dev/stderr | grep -q "$COMMIT"
+          curl -fsS http://127.0.0.1:3000/theme.js | grep -q theme
           docker compose logs backup | grep "backup made"
           docker compose down -v
       - name: Publish
