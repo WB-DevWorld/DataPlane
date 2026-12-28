@@ -28,6 +28,7 @@ export function Upload({ source, done }: { source: number; done(): void }) {
         {["orders", "products", "costs", "refunds"].includes(record) && option("currency", "Currency, if no column says it", text("currency", "GHS"))}
         {record === "orders" && !columns.channel && option("channel", "Where were these sold?", pick("channel", [["", "Choose"], ["till", "Physical store"], ["online", "Online store"]]))}
         {(record.startsWith("search_") || record === "visits") && option("property", "Which website?", text("property", "example.com"))}
+        {record === "search_pages" && option("below", "Where the shop begins, if the addresses leave it out", text("below", "/shop"))}
         {record.startsWith("search_") && option("span", "One row speaks of", pick("span", [["", "One day"], ["month", "One month"], ["period", "The whole export"]]))}
         {(["stock", "costs"].includes(record) || reading.span === "period") && option("first_day", reading.span === "period" ? "First day of the export" : "Counted or valid on, if no column says it", text("first_day", "", "date"))}
         {reading.span === "period" && option("last_day", "Last day of the export", text("last_day", "", "date"))}

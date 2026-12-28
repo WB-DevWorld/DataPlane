@@ -28,7 +28,7 @@ A JSON file that says what each file holds and which column is which:
 - `columns` gives our field on the left and the file's column on the right. The fields are in `api/src/intake/records.ts`, and
   the upload page shows them with an explanation.
 - `counted` are the statuses that are sales. Decide this with the owner: it decides every total.
-- Search files need `"reading": { "property": "example.com", "span": "day" }` in their step. `span` is `day`, `month` or `period` for one long export.
+- Search files need `"reading": { "property": "example.com", "span": "day" }` in their step. `span` is `day`, `month` or `period` for one long export. If the page addresses leave out where the shop begins, add `"below": "/shop"` so that they find their products.
 
 **Order of the steps:** products, stock, costs, orders, order_lines, refunds, refund_lines, then search, visits and the ranking.
 An order's lines are refused when the order isn't there yet.

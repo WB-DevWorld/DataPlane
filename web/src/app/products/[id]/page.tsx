@@ -1,16 +1,17 @@
 "use client"
 import { useParams } from "next/navigation"
 import { type Answer, useGet } from "@/lib/api"
+import { pieceDays } from "@/lib/look"
 import { count, day, few, money, percent, piece } from "@/lib/words"
 import { Card, Empty, Go, Head, Mark, Ready, Tile, Tiles } from "@/parts/basic"
 import { Columns } from "@/parts/charts"
 import { StockMark } from "@/parts/products"
-import { SERIES, useAsked } from "@/parts/sales"
+import { SERIES, useAsked, useDays } from "@/parts/sales"
 import { useMay } from "@/parts/shell"
 
 type P = Record<string, any>
 export default function Product() {
-  const { id } = useParams<{ id: string }>(), got = useGet<Answer<P>>(`/products/${encodeURIComponent(id)}?${useAsked()}`), may = { stock: useMay("stock.see"), money: useMay("sales.money"), orders: useMay("orders.see") }
+  const { id } = useParams<{ id: string }>(), asked = useAsked(), got = useGet<Answer<P>>(`/products/${encodeURIComponent(id)}?${asked}`), closely = useDays(asked, { product: id, category: null, brand: null, supplier: null }), may = { stock: useMay("stock.see"), money: useMay("sales.money"), orders: useMay("orders.see") }
   return <><p className="mb-2"><Go href="/products">Products</Go></p><Ready of={got} tall>{({ look, data: p }) => { const c = look.currency, s = p.sales, m = (n: number | null) => money(n, c), g = p.pages?.rows?.[0]
     const months: string[] = s ? monthsOf(s.months.map((x: P) => x.at)) : [], what = may.money ? "gross" : "units", at = (month: string, channel: string) => s.months.find((x: P) => x.at === month && x.channel === channel)?.[what] ?? 0
     return <><Head title={p.name} about={<>{[p.sku && `SKU ${p.sku}`, `No. ${p.number}`, p.brand, p.categories.filter((x: P) => x.lowest).map((x: P) => x.category).join(", ")].filter(Boolean).join(" · ")} <Mark tone={p.state === "publish" ? "good" : "warn"}>{p.state === "publish" ? "Published" : p.state ?? "State not known"}</Mark> {p.stock && <StockMark state={p.stock.state} />}</>} />
@@ -21,7 +22,7 @@ export default function Product() {
           {may.stock && p.stock && <Tile name="Stock" value={count(p.choices.length ? p.choices.reduce((n: number | null, x: P) => (x.stock === null ? n : (n ?? 0) + x.stock), null) ?? p.stock.quantity : p.stock.quantity)} help={`Counted ${day(p.stock.at)}`} />}
           {p.pages && <Tile name="Google clicks" value={count(g ? p.pages.rows.reduce((n: number, x: P) => n + x.clicks, 0) : null)} help={p.pages.set?.words ?? "No Google figures for these dates."} />}
         </Tiles>
-        {s && <Card title="Sales by month" about={`All months we have, ${may.money ? "before refunds" : "in units"}. The dates above don't cut this chart.`}>{months.length ? <Columns stacked label="Month" say={(n) => (may.money ? m(n) : count(n))} series={look.channels.map((x) => SERIES[x])} rows={months.map((x) => ({ name: piece(x, "month"), till: at(x, "till"), online: at(x, "online") }))} /> : <Empty>It never sold in the data we have.</Empty>}</Card>}
+        {s && <Card title="Sales by month" about={`All months we have, ${may.money ? "before refunds" : "in units"}. The dates above don't cut this chart.`}>{months.length ? <Columns stacked onPick={(r) => closely.open(pieceDays(r.at as string, "month", { from: r.at as string, to: "9999-12-31" }))} hint={`Click a month to see ${closely.orders ? "its orders with this product" : "the figures above for it"}`} label="Month" say={(n) => (may.money ? m(n) : count(n))} series={look.channels.map((x) => SERIES[x])} rows={months.map((x) => ({ at: x, name: piece(x, "month"), till: at(x, "till"), online: at(x, "online") }))} /> : <Empty>It never sold in the data we have.</Empty>}</Card>}
         <div className="grid gap-4 xl:grid-cols-2">
           {p.ranked && <Card title={p.ranked.place ? `Rank ${count(p.ranked.place)} of ${count(p.ranked.whole)}` : "Search ranking"} about={p.ranked.ranking} right={<Mark>{p.ranked.part ?? p.ranked.search_part}</Mark>}><dl className="space-y-2">{([["What to do", p.ranked.action], ["In the shop", p.ranked.shop_action], ["Sales", p.ranked.why_sales], ["Search", p.ranked.why_search], ["How sure", p.ranked.confidence]] as const).filter(([, v]) => v).map(([k, v]) => <div key={k}><dt className="text-xs text-soft">{k}</dt><dd>{v}</dd></div>)}</dl></Card>}
           {p.pages && <Card title="On Google" about={p.pages.set?.words}>{p.pages.rows.length ? <Small head={["Page", "Clicks", "Shown", "Clicked", "Place"]} rows={p.pages.rows.map((x: P) => [<span key="a" className="break-all">{x.path}{!x.sure && <span className="block text-xs text-soft">An earlier address, matched by us</span>}</span>, count(x.clicks), count(x.impressions), percent(x.rate), few(x.position)])} /> : <Empty>Google doesn&apos;t list this page for these dates. Google leaves out pages with few clicks.</Empty>}</Card>}
@@ -29,7 +30,7 @@ export default function Product() {
           {p.together.length > 0 && <Card title="Often in the same basket" about="In this time, at least 5 orders together. It doesn't prove that one sells the other."><Small head={["With", "Orders together", "Of this product's orders"]} rows={p.together.map((x: P) => [<Go key="n" href={`/products/${x.b}`}>{x.b_name}</Go>, count(x.orders), percent(x.share_of_a, 0)])} /></Card>}
           {p.costs?.length > 0 && <Card title="Cost prices"><Small head={["Since", "Supplier", "Cost"]} left={2} rows={p.costs.map((x: P) => [day(x.since), x.supplier ?? "–", money(x.cost, x.currency, true)])} /></Card>}
         </div>
-        {may.orders && s && <p><Go href={`/orders?product=${p.id}`}>Orders with this product</Go></p>}
+        {may.orders && s && <p><Go href={`/orders?product=${p.id}&category=&brand=&supplier=`}>Orders with this product</Go></p>}
       </div></> }}</Ready></>
 }
 /** Months without a sale are shown too. */

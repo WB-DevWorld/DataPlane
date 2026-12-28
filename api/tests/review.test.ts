@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { rightsOf } from "../src/access/rights.js"
+import { look, LookShape } from "../src/insight/look.js"
+import { products } from "../src/insight/products.js"
 import { network } from "../src/intake/network.js"
 import { type Started, fill, start } from "./start.js"
 import { dropRefunds } from "../src/intake/store.js"
@@ -92,4 +95,18 @@ it("stops reading an answer that is larger than it says", async () => {
   const part = new Uint8Array(1024 * 1024); let n = 0
   const go = network(async () => new Response(new ReadableStream({ pull(c) { if (n++ > 60) c.close(); else c.enqueue(part) } })))
   await expect((await go("https://8.8.8.8/")).text()).rejects.toThrow("too large")
+})
+it("joins Google's pages to products that come later, also when the export leaves out where the shop begins", async () => {
+  const google = { property: "copy.example", span: "day" }
+  await s.upload(files, "short.csv", "date,page,clicks,impressions\n2026-03-03,/buy/ladder/,7,70\n2026-03-03,https://shop.example/buy/ladder/,1,10\n", "search_pages", { ...google, below: "/shop/" })
+  const pages = () => s.db.query("select g.path, p.number, g.sure from facts.search_pages g left join facts.products p on p.id = g.product_id where g.property = 'copy.example' order by g.path")
+  expect(await pages()).toEqual([{ path: "/buy/ladder", number: null, sure: false }, { path: "/shop/buy/ladder", number: null, sure: false }])
+  await s.upload(files, "later.csv", "number,name,address\n50,Ladder,https://shop.example/shop/buy/ladder/\n", "products")
+  expect(await pages()).toEqual([{ path: "/buy/ladder", number: null, sure: false }, { path: "/shop/buy/ladder", number: "50", sure: true }])
+})
+it("keeps Google's figures from a person whose right to them was taken away", async () => {
+  const me = { id: "x", name: "X", role: "management", rights: rightsOf("management", [], ["search.see"]) } as never, asked = LookShape.parse({ from: "2026-03-01", to: "2026-03-31" })
+  const ask = (more: object) => look(s.db, me, asked, (tx, l) => products(tx, l, { page: 1, size: 50, ...more }, me))
+  expect((await ask({})).rows.map((r) => (r as { clicks: unknown }).clicks).every((c) => c === null)).toBe(true)
+  for (const more of [{ sort: "clicks" }, { show: "sought" }]) await expect(ask(more)).rejects.toMatchObject({ status: 403 })
 })

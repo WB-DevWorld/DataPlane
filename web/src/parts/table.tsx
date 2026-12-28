@@ -10,22 +10,22 @@ import { cx, Empty, Ready } from "./basic"
 import { useMe } from "./shell"
 
 export type Row = Record<string, any>
-/** `sort`: the server's word for sorting by it, highest first; `up`: the word for lowest first. `right`: the person needs it, else the column isn't there. */
-export type Column = { id: string; name: string; cell(row: Row, currency: string): ReactNode; sort?: string; up?: string; number?: boolean; needs?: string; hidden?: boolean }
+/** `sort`: the server's word for sorting by it, highest first; `up`: the word for lowest first. `needs`: the person needs it, or all of them, else the column isn't there. */
+export type Column = { id: string; name: string; cell(row: Row, currency: string): ReactNode; sort?: string; up?: string; number?: boolean; needs?: string | readonly string[]; hidden?: boolean }
 type Listed = { whole: number; rows: Row[] } & Record<string, any>
 const features = tableFeatures({ columnVisibilityFeature }), NOTHING: Row[] = [], SIZE = 50
 
 /** A table whose rows the server searches, sorts and cuts into pages. What stands in the address: q, sort, page. */
-export function Table({ name, columns, sorted, find = "Search", extra = {}, above, empty = "Nothing fits these filters." }: { name: string; columns: Column[]; /** The order when the person chose none. */ sorted?: string; find?: string | null; extra?: Record<string, string | undefined>; above?: (data: Listed) => ReactNode; empty?: string }) {
+export function Table({ name, columns, sorted, find = "Search", extra = {}, above, keep = name, empty = "Nothing fits these filters." }: { name: string; columns: Column[]; /** The order when the person chose none. */ sorted?: string; find?: string | null; extra?: Record<string, string | undefined>; above?: (data: Listed, currency: string) => ReactNode; /** Under which name this browser remembers the chosen columns. */ keep?: string; empty?: string }) {
   const params = useSearchParams(), router = useRouter(), path = usePathname(), me = useMe(), page = Math.max(1, Number(params.get("page")) || 1), sort = params.get("sort") ?? sorted
-  const asked = lookOf(params); for (const [k, v] of Object.entries({ q: params.get("q"), sort: params.get("sort"), ...extra })) if (v) asked.set(k, v)
+  const asked = lookOf(params, path); for (const [k, v] of Object.entries({ q: params.get("q"), sort: params.get("sort"), ...extra })) if (v) asked.set(k, v)
   const got = useGet<Answer<Listed>>(`/tables/${name}?${changed(asked, { page, size: SIZE })}`), go = (change: Record<string, string | number | null>) => router.replace(`${path}?${changed(params, change)}`, { scroll: false })
-  const shown = useMemo(() => columns.filter((c) => !c.needs || me.rights.includes(c.needs)), [columns, me])
+  const shown = useMemo(() => columns.filter((c) => [c.needs ?? []].flat().every((r) => me.rights.includes(r))), [columns, me])
   const defs = useMemo(() => shown.map((c): ColumnDef<typeof features, Row> => ({ id: c.id, header: c.name })), [shown]), currency = got.data?.look.currency ?? "GHS"
   const [columnVisibility, setVisible] = useState<Record<string, boolean>>(() => Object.fromEntries(shown.map((c) => [c.id, !c.hidden]))), [choosing, choose] = useState(false)
-  useEffect(() => { try { const kept = localStorage.getItem(`columns.${name}`); if (kept) setVisible((v) => ({ ...v, ...JSON.parse(kept) })) } catch { /* a full or closed store changes nothing */ } }, [name])
+  useEffect(() => { try { const kept = localStorage.getItem(`columns.${keep}`); if (kept) setVisible((v) => ({ ...v, ...JSON.parse(kept) })) } catch { /* a full or closed store changes nothing */ } }, [keep])
   const table = useTable({ features, columns: defs, data: got.data?.data.rows ?? NOTHING, state: { columnVisibility }, getRowId: (r, i) => String(r.id ?? i) })
-  const toggle = (id: string) => setVisible((v) => { const next = { ...v, [id]: !v[id] }; try { localStorage.setItem(`columns.${name}`, JSON.stringify(next)) } catch { /* as above */ } return next })
+  const toggle = (id: string) => setVisible((v) => { const next = { ...v, [id]: !v[id] }; try { localStorage.setItem(`columns.${keep}`, JSON.stringify(next)) } catch { /* as above */ } return next })
   const by = new Map(shown.map((c) => [c.id, c])), whole = got.data?.data.whole ?? 0, pages = Math.ceil(whole / SIZE)
   return <div className="card min-w-0" aria-busy={got.busy}>
     <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
@@ -35,7 +35,7 @@ export function Table({ name, columns, sorted, find = "Search", extra = {}, abov
         {choosing && <div className="absolute right-0 z-20 mt-1 max-h-80 w-56 overflow-auto rounded-md border border-line bg-card p-2 shadow-lg" onKeyDown={(e) => e.key === "Escape" && choose(false)}>{shown.map((c) => <label key={c.id} className="flex items-center gap-2 rounded px-2 py-1 hover:bg-quiet"><input type="checkbox" checked={columnVisibility[c.id] !== false} onChange={() => toggle(c.id)} />{c.name}</label>)}</div>}</div>
       {me.rights.includes("download") && (["csv", "xlsx"] as const).map((as) => <a key={as} className="btn" href={`/api/download/${name}?${changed(asked, { as })}`} download><Download aria-hidden className="size-4" />{as === "csv" ? "CSV" : "Excel"}</a>)}
     </div>
-    {got.data && above?.(got.data.data)}
+    {got.data && above?.(got.data.data, currency)}
     <div className={cx("overflow-x-auto transition-opacity", got.busy && got.data && "opacity-60")}><div className={got.data ? "" : "p-4"}><Ready of={got} tall>{() => !whole ? <Empty>{empty}</Empty> : <table className="w-full border-collapse">
       <thead><tr className="border-b border-line text-left text-xs text-soft">{table.getHeaderGroups()[0]!.headers.map((h, i) => { const c = by.get(h.column.id)!, down = sort === c.sort, up = Boolean(c.up) && sort === c.up, on = Boolean(c.sort) && down || up, Sign = up ? ArrowUp : ArrowDown
         return <th key={h.id} aria-sort={on ? (up ? "ascending" : "descending") : undefined} className={cx("px-3 py-2 font-medium whitespace-nowrap", c.number && "text-right", !i && "sticky left-0 z-10 bg-card")}>{c.sort ? <button className={cx("inline-flex items-center gap-1 hover:text-ink", on && "text-ink")} onClick={() => go({ sort: down && c.up ? c.up : c.sort! })}>{c.name}{on && <Sign aria-hidden className="size-3" />}</button> : c.name}</th> })}</tr></thead>

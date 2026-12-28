@@ -16,9 +16,9 @@ const COLUMNS: Column[] = [
   { id: "payment", name: "Payment", cell: (r) => r.payment ?? "–" }, { id: "place", name: "Branch", hidden: true, cell: (r) => r.place ?? "–" }, { id: "staff", name: "Staff", hidden: true, needs: "staff.see", cell: (r) => r.staff ?? "–" },
 ]
 export default function Orders() {
-  const params = useSearchParams(), router = useRouter(), path = usePathname(), all = params.get("all") === "yes", product = params.get("product")
+  const params = useSearchParams(), router = useRouter(), path = usePathname(), all = params.get("all") === "yes", product = params.get("product"), status = params.get("status")
   const set = (change: Record<string, string | null>) => router.replace(`${path}?${changed(params, change)}`, { scroll: false })
-  return <><Head title="Orders" about="Customers' names and contacts are never stored here. Look those up in the shop itself." right={<label className="flex items-center gap-2"><input type="checkbox" checked={all} onChange={() => set({ all: all ? null : "yes" })} /> Also orders that don&apos;t count as sales</label>} />
+  return <><Head title="Orders" about="Customers' names and contacts are never stored here. Look those up in the shop itself." right={!status && <label className="flex items-center gap-2"><input type="checkbox" checked={all} onChange={() => set({ all: all ? null : "yes" })} /> Also orders that don&apos;t count as sales</label>} />
     {product && <p className="mb-3">Only orders with one product. <button className="link" onClick={() => set({ product: null })}>Show all</button></p>}
     <Table name="orders" columns={COLUMNS} sorted="newest" find="Order number" extra={{ all: all ? "yes" : undefined, product: product ?? undefined }} /></>
 }

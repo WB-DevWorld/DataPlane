@@ -35,6 +35,9 @@ rows and why rows were refused, not the rows.
 2. Questions about the business run in PostgreSQL as one of three logins without the right to write: one sees no sales, one units,
    one money. Rows of the other channel are hidden by the database itself. So a mistake in the program still shows nothing.
 
+The page "Data quality" needs the right to look at data sources. Its checks on orders, money, staff, cost prices and stock appear only
+for people who may see those anyway, and only for their channel. The page names what it leaves out.
+
 Downloads go the same way as the screens and are written in the log of actions, like changes to people and sources.
 
 ## Keys and private data

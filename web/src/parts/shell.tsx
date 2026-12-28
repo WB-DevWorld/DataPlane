@@ -1,5 +1,5 @@
 "use client"
-import { Bookmark, ChartColumn, CircleCheckBig, Database, Globe, HeartPulse, LayoutDashboard, LogOut, type LucideIcon, Menu, Package, Receipt, Search, ShoppingBasket, Store, Trophy, Users, Warehouse, X } from "lucide-react"
+import { ArrowLeftRight, Bookmark, ChartColumn, CircleCheckBig, ClipboardCheck, Database, Globe, HeartPulse, LayoutDashboard, LogOut, type LucideIcon, Menu, Package, Receipt, Search, ShoppingBasket, Store, Trophy, Users, Warehouse, X } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react"
@@ -20,12 +20,14 @@ export const SCREENS: Screen[] = [
   { href: "/online", name: "Online store", icon: Globe, needs: "channel.online", channel: "online", group: "Sales", filters: "all" },
   { href: "/orders", name: "Orders", icon: Receipt, needs: "orders.see", group: "Sales", filters: "all" },
   { href: "/products", name: "Products", icon: Package, needs: "products.see", group: "Products", filters: "products" },
+  { href: "/compare", name: "Shop against online", icon: ArrowLeftRight, needs: "sales.units", group: "Products", filters: "products" },
   { href: "/ranking", name: "Ranking", icon: Trophy, needs: "products.see", group: "Products", filters: "products" },
   { href: "/stock", name: "Stock and buying", icon: Warehouse, needs: "stock.see", group: "Products", filters: "products" },
   { href: "/together", name: "Bought together", icon: ShoppingBasket, needs: "sales.units", group: "Products", filters: "products" },
   { href: "/search", name: "Google and visits", icon: Search, needs: "search.see", group: "Marketing", filters: "dates" },
   { href: "/todo", name: "To do", icon: CircleCheckBig, needs: "products.see", group: "Marketing", filters: "products" },
   { href: "/sources", name: "Data sources", icon: Database, needs: "sources.see", group: "Administration" },
+  { href: "/quality", name: "Data quality", icon: ClipboardCheck, needs: "sources.see", group: "Administration" },
   { href: "/systems", name: "Systems", icon: HeartPulse, needs: "systems.see", group: "Administration", filters: "dates" },
   { href: "/people", name: "People and rights", icon: Users, needs: "people.manage", group: "Administration" },
 ]
@@ -55,7 +57,7 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
     <div className="flex items-center justify-between border-b border-line bg-card px-4 py-2 lg:hidden"><span className="flex items-center gap-2 font-semibold"><ChartColumn aria-hidden className="size-5 text-accent" /> Data platform</span><button className="btn" aria-expanded={open} aria-controls="menu" onClick={() => set(!open)}>{open ? <X className="size-4" /> : <Menu className="size-4" />} Menu</button></div>
     <aside id="menu" className={cx("border-line bg-card p-3 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:overflow-y-auto lg:border-r", open ? "border-b" : "max-lg:hidden")}>
       <p className="mb-3 hidden items-center gap-2 px-2 pt-1 font-semibold lg:flex"><ChartColumn aria-hidden className="size-5 text-accent" /> Data platform</p>
-      <nav aria-label="Screens">{GROUPS.map((g) => { const mine = SCREENS.filter((s) => s.group === g && (!s.needs || me.rights.includes(s.needs))); return mine.length ? <div key={g} className="mb-3"><p className="px-2 pb-1 text-xs text-soft">{g}</p>{mine.map(({ href, name, icon: Icon }) => <Link key={href} href={withLook(href, params)} aria-current={here?.href === href ? "page" : undefined} className={cx("flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-quiet", here?.href === href && "bg-quiet font-medium")}><Icon aria-hidden className="size-4 text-soft" />{name}</Link>)}</div> : null })}</nav>
+      <nav aria-label="Screens">{GROUPS.map((g) => { const mine = SCREENS.filter((s) => s.group === g && (!s.needs || me.rights.includes(s.needs)) && (s.href !== "/compare" || me.channels.length > 1)); return mine.length ? <div key={g} className="mb-3"><p className="px-2 pb-1 text-xs text-soft">{g}</p>{mine.map(({ href, name, icon: Icon }) => <Link key={href} href={withLook(href, params)} aria-current={here?.href === href ? "page" : undefined} className={cx("flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-quiet", here?.href === href && "bg-quiet font-medium")}><Icon aria-hidden className="size-4 text-soft" />{name}</Link>)}</div> : null })}</nav>
       <Views />
       <div className="mt-auto border-t border-line pt-3"><p className="px-2 font-medium">{me.name}</p><p className="mb-2 px-2 text-xs text-soft">{me.roleName}</p><SignOut /></div>
     </aside>

@@ -50,7 +50,8 @@ export async function totals(tx: Tx, l: Look, r: Range = l) {
 export async function summary(tx: Tx, l: Look) {
   const now = await totals(tx, l), was = l.before && await totals(tx, l, l.before)
   const keys = ["gross", "refunds", "net", "orders", "units", "average"] as const
-  const others = l.reach.sales === "money" ? await tx.query<{ currency: string; orders: number }>("select currency, count(*)::int as orders from facts.orders where counted and day between $1 and $2 and currency <> $3 group by 1 order by 2 desc", [l.from, l.to, l.currency]) : []
+  const v = values(), lines = productsWhere(l, v.$)
+  const others = l.reach.sales === "money" ? await tx.query<{ currency: string; orders: number }>(`select currency, count(*)::int as orders from facts.orders where ${["counted", `day between ${v.$(l.from)} and ${v.$(l.to)}`, `currency <> ${v.$(l.currency)}`, ...ordersWhere(l, v.$), ...(lines.length ? [`id in (select order_id from facts.order_lines where ${lines.join(" and ")})`] : [])].join(" and ")} group by 1 order by 2 desc`, v.all) : []
   return { basis: basisOf(l), now: now.all, by: now.by, before: was?.all ?? null, changes: Object.fromEntries(keys.map((k) => [k, change(now.all[k], was?.all[k])])), /** Sales in other currencies are never added in, only mentioned. */ others }
 }
 

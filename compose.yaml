@@ -28,6 +28,7 @@ services:
       ACCESSLOBBY_PRIVATE_KEY: ${ACCESSLOBBY_PRIVATE_KEY:-}
       FIRST_ADMIN_ID: ${FIRST_ADMIN_ID:-}
       INNER_HOSTS: ${INNER_HOSTS:-}
+      OWN_NAMES: ${OWN_NAMES:-}
       WORKER: inside
       NODE_OPTIONS: --max-old-space-size=1024
     networks: [inside, out]

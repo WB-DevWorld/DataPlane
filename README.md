@@ -14,7 +14,7 @@ keys, also not in tests, commit messages or pull requests. See [AGENTS.md](AGENT
 | `docs/` | The guides below. |
 | `compose.yaml`, `Dockerfile`, `deploy/` | Everything to run it on a server. |
 
-**Guides:** [who may see what](docs/SECURITY.md) · [connecting sources](docs/CONNECTORS.md) · [first filling](docs/FIRST-FILLING.md) ·
+**Guides:** [who may see what](docs/SECURITY.md) · [connecting sources](docs/CONNECTORS.md) · [first filling](docs/FIRST-FILLING.md) · [data quality](docs/DATA-QUALITY.md) ·
 [hosting, backups and going back](docs/HOSTING.md)
 
 ## Try it on your own computer

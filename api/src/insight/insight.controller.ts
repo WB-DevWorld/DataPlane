@@ -8,10 +8,12 @@ import { Database } from "../base/database.js"
 import { refuse, Shape } from "../base/refuse.js"
 import { csv, excel } from "./download.js"
 import { findings } from "./findings.js"
+import { INTENTS } from "./intent.js"
 import { addDays, type Asked, type Look, look, LookShape, told } from "./look.js"
 import { product, PRODUCT_SHOW, PRODUCT_SORTS, products, ranking, together } from "./products.js"
+import { quality } from "./quality.js"
 import { BY, by, order, orders, overTime, summary } from "./sales.js"
-import { CHANCES, pages, SEARCH_SORTS, summary as searchSummary, visits, words } from "./search.js"
+import { CHANCES, pages, SEARCH_SORTS, summary as searchSummary, visits, wordKinds, words } from "./search.js"
 import type { Tx } from "../base/database.js"
 
 const paged = { q: z.string().max(200).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1), size: z.coerce.number().int().min(1).max(200).default(50) }
@@ -20,6 +22,7 @@ const Time = LookShape.extend({ step: z.enum(["day", "week", "month"]).default("
 const Products = LookShape.extend({ ...paged, sort: z.enum(PRODUCT_SORTS as [string, ...string[]]).optional(), show: z.enum(PRODUCT_SHOW).optional() })
 const Orders = LookShape.extend({ ...paged, sort: z.enum(["newest", "oldest", "largest", "smallest"]).optional(), product: id.optional(), all: z.enum(["yes"]).optional() })
 const Search = LookShape.extend({ ...paged, sort: z.enum(SEARCH_SORTS as [string, ...string[]]).optional(), chance: z.enum(Object.keys(CHANCES) as [string, ...string[]]).optional(), product: id.optional(), property: z.string().max(200).optional() })
+const Words = Search.extend({ intent: z.enum(INTENTS).optional(), branded: z.enum(["yes", "no"]).optional() })
 const Pairs = LookShape.extend({ ...paged, product: id.optional() }), Ranked = LookShape.extend({ ...paged, part: z.string().max(100).optional(), top: z.coerce.number().int().min(1).max(1000).optional() })
 
 /** Every table a person can page through or download: one function for both, so a download can't show more than the screen. */
@@ -27,7 +30,7 @@ const TABLES: Record<string, { needs: Right[]; shape: z.ZodType<Asked & { page: 
   products: { needs: ["products.see"], shape: Products as never, rows: (tx, l, a, me) => products(tx, l, a, me) },
   orders: { needs: ["orders.see"], shape: Orders as never, rows: (tx, l, a: z.output<typeof Orders>, me) => orders(tx, l, { ...a, all: a.all === "yes" }, me.rights.has("staff.see")) },
   "search-pages": { needs: ["search.see"], shape: Search as never, rows: (tx, l, a) => pages(tx, l, a) },
-  "search-words": { needs: ["search.see"], shape: Search as never, rows: (tx, l, a) => words(tx, l, a) },
+  "search-words": { needs: ["search.see"], shape: Words as never, rows: (tx, l, a) => words(tx, l, a) },
   together: { needs: ["sales.units"], shape: Pairs as never, rows: (tx, l, a) => together(tx, l, a) },
   ranking: { needs: ["products.see"], shape: Ranked as never, rows: (tx, l, a) => ranking(tx, l, a) },
 }
@@ -56,8 +59,11 @@ export class InsightController {
   @Needs("orders.see") @Get("orders/:id") order(@Me() me: Person, @Param("id", ParseIntPipe) id: number) { return this.answer(me, LookShape.parse({}), (tx) => order(tx, id, me.rights.has("staff.see"))) }
   @Needs("products.see") @Get("products/:id") product(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, (tx, l) => product(tx, l, id, me)) }
   @Needs("search.see") @Get("search") search(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, searchSummary) }
+  @Needs("search.see") @Get("search/words") wordKinds(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, async (tx, l) => (await wordKinds(tx, l)) ?? { set: null }) }
   @Needs("search.see") @Get("visits") visits(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, visits) }
   @Needs("products.see") @Get("findings") findings(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, (tx, l) => findings(tx, l, me)) }
+  /** What is missing or doesn't fit in everything we hold. No dates: a fault of last year still counts. */
+  @Needs("sources.see") @Get("quality") quality(@Me() me: Person) { return quality(this.db, me) }
   /** Uptime, load, threats and other figures over time. Which kinds a person sees is decided by Postgres. */
   @AnyPerson() @Get("measures") measures(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) {
     return this.answer(me, a, async (tx) => {

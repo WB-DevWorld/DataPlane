@@ -5,7 +5,7 @@ import { useAsked } from "./sales"
 
 type Finding = { kind: string; urgency: 1 | 2 | 3; what: string; evidence: string; why: string; action: string; sure: "high" | "medium" | "low"; limits: string; about: { name: string; address: string }[] }
 /** Where the whole list behind a finding stands. */
-const ALL: Record<string, string> = { falling: "/products?sort=decline", rising: "/products?sort=growth", wanted: "/stock?show=wanted", reorder: "/stock", resting: "/stock?show=resting", zero: "/stock?show=zero", sought: "/products?show=sought&sort=clicks", unclicked: "/search?tab=pages&chance=unclicked", near: "/search?tab=pages&chance=near", refunds: "/orders" }
+const ALL: Record<string, string> = { falling: "/products?sort=decline", rising: "/products?sort=growth", wanted: "/stock?show=wanted", reorder: "/stock", resting: "/stock?show=resting", zero: "/stock?show=zero", sought: "/products?show=sought&sort=clicks", unclicked: "/search?tab=pages&chance=unclicked", near: "/search?tab=pages&chance=near", refunds: "/orders", offline: "/products?show=offline", both: "/products?show=both", thin: "/products?show=thin&sort=gross", tied: "/stock?show=resting&sort=worth", buying: "/search?tab=words&intent=buy&chance=climb&sort=impressions" }
 const URGENCY = { 1: ["Soon", "bad"], 2: ["This month", "warn"], 3: ["When there is time", "plain"] } as const
 export function Findings({ most }: { most?: number }) {
   const got = useGet<Answer<Finding[]>>(`/findings?${useAsked()}`)

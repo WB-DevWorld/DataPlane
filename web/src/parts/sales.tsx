@@ -1,19 +1,31 @@
 "use client"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { type Answer, useGet } from "@/lib/api"
-import { changed, lookOf, stepFor } from "@/lib/look"
+import { changed, lookOf, pieceDays, stepFor, unused } from "@/lib/look"
 import { type Channel, count, money, percent, piece, WEEKDAYS } from "@/lib/words"
 import { Card, Empty, Go, Note, Ready, Tile, Tiles } from "./basic"
-import { Columns, Ranked, type Series } from "./charts"
+import { Columns, Ranked, type Row, type Series } from "./charts"
 import { useMe } from "./shell"
 
 type T = { gross: number | null; refunds: number | null; net: number | null; orders: number; units: number; average: number | null; refundCount: number | null }
 type Summary = { basis: "orders" | "lines"; now: T; by: Partial<Record<"till" | "online", T>>; before: T | null; changes: Record<keyof T, number | null>; others: { currency: string; orders: number }[] }
 type Point = { at: string; part: boolean; net: number | null; orders: number; units: number; till: { net: number | null; orders: number; units: number } | null; online: { net: number | null; orders: number; units: number } | null }
 export const SERIES: Record<"till" | "online", Series> = { till: { key: "till", name: "Physical store", color: 1 }, online: { key: "online", name: "Online store", color: 2 } }
-export function useAsked(channel?: "till" | "online") { const q = lookOf(useSearchParams()); if (channel) q.set("channel", channel); return q }
+export function useAsked(channel?: "till" | "online") { const q = lookOf(useSearchParams(), usePathname()); if (channel) q.set("channel", channel); return q }
 
+/** Opens the orders of some days with the present filters. Who may not see orders gets this screen for those days. */
+export function useDays(asked: { toString(): string }, also: Record<string, string | null> = {}) {
+  const params = useSearchParams(), router = useRouter(), path = usePathname(), orders = useMe().rights.includes("orders.see")
+  return { orders, open: (days: { from: string; to: string }) => (orders ? router.push(`/orders?${changed(asked, { ...days, last: null, ...also })}`) : router.push(`${path}?${changed(params, { ...days, last: null })}`, { scroll: false })) }
+}
+/** Figures of sales, or the reason why there can be none: with a status that is no sale all of them would be a bare zero. */
+export function Counted({ channel, children }: { channel?: "till" | "online"; children: ReactNode }) {
+  const asked = useAsked(channel), status = asked.get("status"), got = useGet<Answer<{ statuses: { name: string; counted: boolean }[] }>>(status ? `/filters?${asked}` : null), params = useSearchParams(), router = useRouter(), path = usePathname(), may = useMe().rights.includes("orders.see")
+  if (!status) return <>{children}</>
+  return <Ready of={got}>{({ data }) => { const it = data.statuses.find((s) => s.name === status)
+    return it?.counted ? <>{children}</> : <Note>{it ? <>Orders with the status &quot;{status}&quot; don&apos;t count as sales, so there are no sales to show here.</> : <>There are no orders with the status &quot;{status}&quot; here.</>} {it && may && <Go href={`/orders${channel ? `?channel=${channel}` : ""}`}>See these orders</Go>} <button className="link ml-2" onClick={() => router.replace(`${path}?${changed(params, { status: null })}`, { scroll: false })}>Show all sales</button></Note> }}</Ready>
+}
 /** The head figures and the line over time, for one channel or both. */
 export function Sales({ channel }: { channel?: "till" | "online" }) {
   const asked = useAsked(channel), me = useMe(), withMoney = me.rights.includes("sales.money"), got = useGet<Answer<Summary>>(`/sales?${asked}`)
@@ -25,7 +37,7 @@ export function Sales({ channel }: { channel?: "till" | "online" }) {
         {withMoney && <Tile name="Average order" value={m(d.now.average)} change={d.changes.average} before={b && m(b.average)} />}
       </Tiles>
       {withMoney && look.channels.length > 1 && look.channel === "all" && <Split by={d.by} currency={c} />}
-      {d.basis === "lines" && <Note>With a category or brand chosen, sales are the products&apos; own amounts. Fees, delivery and discounts on a whole order are not in them.</Note>}
+      {d.basis === "lines" && <Note>With a category, brand or supplier chosen, sales are the products&apos; own amounts. Fees, delivery and discounts on a whole order are not in them.</Note>}
       {d.others.length > 0 && <Note>{d.others.map((o) => `${count(o.orders)} orders in ${o.currency}`).join(", ")} are not in these figures. Choose the currency under More filters to see them.</Note>}
     </> }}</Ready>
     <Time asked={asked.toString()} withMoney={withMoney} />
@@ -37,10 +49,10 @@ function Split({ by, currency }: { by: Summary["by"]; currency: string }) {
 }
 function Time({ asked, withMoney }: { asked: string; withMoney: boolean }) {
   const [step, setStep] = useState<string | null>(null), [what, setWhat] = useState<"net" | "orders" | "units">(withMoney ? "net" : "units"), filters = useGet<Answer<unknown>>(`/filters?${asked}`), days = filters.data?.look.days, used = step ?? (days ? stepFor(days) : null)
-  const got = useGet<Answer<{ step: string; points: Point[]; before: Point[] | null }>>(used ? `/sales/time?${asked}&step=${used}` : null), say = (n: number) => (what === "net" ? money(n, got.data?.look.currency) : count(n))
+  const got = useGet<Answer<{ step: string; points: Point[]; before: Point[] | null }>>(used ? `/sales/time?${asked}&step=${used}` : null), say = (n: number) => (what === "net" ? money(n, got.data?.look.currency) : count(n)), closely = useDays(asked)
   return <Card title="Over time" busy={got.busy} right={<div className="flex gap-2"><select aria-label="Show" className="box" value={what} onChange={(e) => setWhat(e.target.value as typeof what)}>{withMoney && <option value="net">Net sales</option>}<option value="orders">Orders</option><option value="units">Units</option></select><select aria-label="Cut into" className="box" value={used ?? "day"} onChange={(e) => setStep(e.target.value)}><option value="day">Days</option><option value="week">Weeks</option><option value="month">Months</option></select></div>}>
-    <Ready of={got} tall>{({ look, data: { points, step } }) => { const series = look.channels.map((c) => SERIES[c]), part = points.some((p) => p.part)
-      return !points.some((p) => p.orders || p.net) ? <Empty>Nothing was sold in this time with these filters.</Empty> : <><Columns stacked label={step === "day" ? "Day" : step === "week" ? "Week from" : "Month"} say={say} series={series} rows={points.map((p) => ({ name: piece(p.at, step), title: `${step === "week" ? "Week from " : ""}${piece(p.at, step)}`, till: p.till?.[what], online: p.online?.[what], ...(p.part ? { note: "Not a whole " + step } : {}) }))} />{part && <p className="mt-1 text-xs text-soft">The first or last {step} is not whole, so its column can be lower.</p>}</> }}</Ready></Card>
+    <Ready of={filters.fault ? { ...got, fault: filters.fault, again: filters.again } : got} tall>{({ look, data: { points, step } }) => { const series = look.channels.map((c) => SERIES[c]), part = points.some((p) => p.part), closer = closely.orders || points.length > 1
+      return !points.some((p) => p.orders || p.net) ? <Empty>Nothing was sold in this time with these filters.</Empty> : <><Columns stacked {...(closer ? { onPick: (r: Row) => closely.open(pieceDays(r.at as string, step, look)), hint: `Click a ${step} to see ${closely.orders ? "its orders" : `only that ${step}`}` } : {})} label={step === "day" ? "Day" : step === "week" ? "Week from" : "Month"} say={say} series={series} rows={points.map((p) => ({ at: p.at, name: piece(p.at, step), title: `${step === "week" ? "Week from " : ""}${piece(p.at, step)}`, till: p.till?.[what], online: p.online?.[what], ...(p.part ? { note: "Not a whole " + step } : {}) }))} />{part && <p className="mt-1 text-xs text-soft">The first or last {step} is not whole, so its column can be lower.</p>}</> }}</Ready></Card>
 }
 type By = { what: string; adds: boolean; rows: { name: string; gross: number | null; units?: number; orders: number }[] }
 const LABELS = { category: "By category", brand: "By brand", payment: "By payment", place: "By branch", staff: "By member of staff", hour: "By hour of the day", weekday: "By weekday" }
@@ -58,6 +70,8 @@ export function ByList({ what, channel, most = 10 }: { what: keyof typeof LABELS
 }
 export function TopProducts({ channel, sort, title, about }: { channel?: "till" | "online"; sort: string; title: string; about?: string }) {
   const asked = useAsked(channel), got = useGet<Answer<{ rows: Record<string, any>[] }>>(`/tables/products?${asked}&sort=${sort}&size=10`), clicks = sort === "clicks"
-  return <Card title={title} busy={got.busy} {...(about ? { about } : {})} right={<Go href={`/products?sort=${sort}`} className="link text-xs">See all</Go>}><Ready of={got}>{({ look, data }) => { const rows = data.rows.filter((r) => (clicks ? r.clicks : r.units)); return rows.length ? <ol className="divide-y divide-line">{rows.map((r) => <li key={r.id} className="flex items-baseline justify-between gap-3 py-1.5"><Go href={`/products/${r.id}`} className="link min-w-0 truncate">{r.name}</Go><span className="shrink-0 tabular-nums">{clicks ? `${count(r.clicks)} clicks` : r.gross === null ? `${count(r.units)} units` : <>{money(r.gross, look.currency)}<span className="ml-2 text-xs text-soft">{count(r.units)} units</span></>}</span></li>)}</ol> : <Empty>Nothing fits these filters.</Empty> }}</Ready></Card>
+  // The list of products can't be cut by status, payment, branch or data source, so it would show other figures than these.
+  const same = clicks || !unused(asked, "/products").length
+  return <Card title={title} busy={got.busy} {...(about ? { about } : {})} right={same && <Go href={`/products?sort=${sort}${channel ? `&channel=${channel}` : ""}`} className="link text-xs">See all</Go>}><Ready of={got}>{({ look, data }) => { const rows = data.rows.filter((r) => (clicks ? r.clicks : r.units)); return rows.length ? <ol className="divide-y divide-line">{rows.map((r) => <li key={r.id} className="flex items-baseline justify-between gap-3 py-1.5"><Go href={`/products/${r.id}`} className="link min-w-0 truncate">{r.name}</Go><span className="shrink-0 tabular-nums">{clicks ? `${count(r.clicks)} clicks` : r.gross === null ? `${count(r.units)} units` : <>{money(r.gross, look.currency)}<span className="ml-2 text-xs text-soft">{count(r.units)} units</span></>}</span></li>)}</ol> : <Empty>Nothing fits these filters.</Empty> }}</Ready></Card>
 }
 export type { Channel }

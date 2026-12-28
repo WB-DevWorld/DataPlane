@@ -23,12 +23,15 @@ async function productsAt(client: pg.PoolClient, paths: string[]) {
   return new Map(rows.map((r) => [r.path, r.id]))
 }
 
+/** Some exports name pages from the start of the shop, not of the website. Only addresses without a host lack that part. */
+const whole = (address: string, below?: string) => (below && !/^[a-z]+:/i.test(address.trim()) ? `${below.replace(/\/+$/, "")}/${address.trim().replace(/^\/+/, "")}` : address)
+
 const search = (table: string, columns: string[], key: string[]): Plan => ({
   table, key: ["property", "span", "first_day", "last_day", ...key], columns: ["property", "span", "first_day", "last_day", ...columns, "run_id"],
   async prepare(client, rows, at) {
     const property = at.reading.property
     if (!property) throw new Error("This source doesn't say which website it speaks of")
-    const paths = rows.map(({ row }) => (row.address ? pathOf(String(row.address)) : "")), at_ = table === "facts.search_pages" ? await productsAt(client, paths) : new Map<string, number>()
+    const paths = rows.map(({ row }) => (row.address ? pathOf(whole(String(row.address), at.reading.below)) : "")), at_ = table === "facts.search_pages" ? await productsAt(client, paths) : new Map<string, number>()
     return run(rows, at, { property }).map((r, i) => ({ ...r, path: paths[i], product_id: at_.get(paths[i]!) ?? null, sure: at_.has(paths[i]!) }))
   },
 })
@@ -46,6 +49,9 @@ const PLANS: Record<RecordKind, Plan> = {
       // Lines that came before their product find it now.
       for (const table of ["order_lines", "refund_lines"]) await client.query(`update facts.${table} l set product_id = coalesce(p.parent_id, p.id)${table === "order_lines" ? ", choice_id = coalesce(l.choice_id, case when p.parent_id is not null then p.id end)" : ""} from facts.products p, facts.${table === "order_lines" ? "orders" : "refunds"} o
         where l.product_id is null and p.shop = $1 and p.number = any($2) and p.number = l.product_number and o.id = l.${table === "order_lines" ? "order_id" : "refund_id"} and o.shop = $1`, [shop, rows.map((r) => r.row.number)])
+      // Google's pages too. Two products at one address: nobody knows which, so none.
+      await client.query(`update facts.search_pages s set product_id = p.id, sure = true from (select path, min(id) as id from facts.products where parent_id is null and path = any(select path from facts.products where shop = $1 and number = any($2)) group by path having count(*) = 1) p
+        where s.product_id is null and s.path = p.path`, [shop, rows.map((r) => r.row.number)])
       const named = rows.filter((r) => Array.isArray(r.row.categories)), known = await productsBy(client, shop, named.map((r) => r.row.number)), all = new Map<string, unknown>()
       for (const { row } of named) for (const whole of row.categories as string[]) {
         const steps = whole.split(/\s*>\s*/).filter(Boolean), product_id = known.get(String(row.number))!.id

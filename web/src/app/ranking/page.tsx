@@ -3,9 +3,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { changed } from "@/lib/look"
 import { count, day, few } from "@/lib/words"
 import { Head, Mark, Note } from "@/parts/basic"
-import { ProductName } from "@/parts/products"
-import { useMay } from "@/parts/shell"
-import { type Column, Table } from "@/parts/table"
+import { BOTH, ProductName, useAll } from "@/parts/products"
+import { Choices, type Column, Table } from "@/parts/table"
 
 const COLUMNS: Column[] = [
   { id: "place", name: "Rank", needs: "sales.units", cell: (r) => <b className="font-semibold tabular-nums">{count(r.place)}</b> },
@@ -24,7 +23,8 @@ const COLUMNS: Column[] = [
 // The sales side counts both channels together, so the server gives it only to people who see both.
 const SEARCH_ONLY = COLUMNS.filter((c) => !c.needs)
 export default function Ranking() {
-  const units = [useMay("sales.units"), useMay("channel.till"), useMay("channel.online")].every(Boolean), params = useSearchParams(), router = useRouter(), path = usePathname(), part = params.get("part") ?? ""
-  return <><Head title="Product ranking" about={units ? "Which products matter most, from sales, business value and Google searches together. The dates above don't change it: it is made anew from time to time." : "Which products matter most for search, from Google figures only."} />
-    <Table name="ranking" columns={units ? COLUMNS : SEARCH_ONLY} find="Name, SKU or number" extra={{ part }} empty="No ranking is loaded yet, or nothing fits." above={(d) => d.ranking ? <div className="flex flex-wrap items-center gap-3 border-b border-line p-3"><label className="flex items-center gap-2">Group <select className="box" value={part} onChange={(e) => router.replace(`${path}?${changed(params, { part: e.target.value })}`, { scroll: false })}><option value="">All</option>{d.parts.map((p: { name: string; products: number }) => <option key={p.name} value={p.name}>{p.name} ({count(p.products)})</option>)}</select></label><span className="text-soft">Made {day(d.ranking.made_at)}</span></div> : <div className="p-3"><Note>No ranking is loaded yet.</Note></div>} /></>
+  const units = useAll(BOTH), params = useSearchParams(), router = useRouter(), path = usePathname(), part = params.get("part") ?? "", all = params.get("top") === "all"
+  return <><Head title="Product ranking" about={units ? "Which products matter most, from sales, business value and Google searches together. The dates above don't change it: it is made anew from time to time." : "Which products matter most for search, from Google figures only. The best chances in search come first."} />
+    <Choices name="top" options={[["100", "Top 100"], ["all", "All"]]} usual="100" />
+    <Table name="ranking" columns={units ? COLUMNS : SEARCH_ONLY} find="Name, SKU or number" extra={{ part, top: all ? undefined : "100" }} empty={all ? "Nothing fits these filters." : "Nothing in the top 100 fits. Choose All to look through the whole ranking."} above={(d) => d.ranking ? <div className="flex flex-wrap items-center gap-3 border-b border-line p-3"><label className="flex items-center gap-2">Group <select className="box" value={part} onChange={(e) => router.replace(`${path}?${changed(params, { part: e.target.value })}`, { scroll: false })}><option value="">All groups</option>{d.parts.map((p: { name: string; products: number }) => <option key={p.name} value={p.name}>{p.name} ({count(p.products)})</option>)}</select></label><span className="text-soft">Made {day(d.ranking.made_at)}</span></div> : <div className="p-3"><Note>No ranking is loaded yet.</Note></div>} /></>
 }

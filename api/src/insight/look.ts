@@ -30,7 +30,9 @@ export async function look<T>(db: Database, person: Person, asked: Asked, work: 
   return db.read(reach, async (tx) => {
     // Somebody without sales rights must not learn from the dates when the last sale was.
     const [{ newest, oldest } = { newest: null, oldest: null }] = await tx.query<{ newest: string | null; oldest: string | null }>(reach.sales === "none" ? "select max(last_day) as newest, min(first_day) as oldest from facts.search_totals" : `select max(day) as newest, min(day) as oldest from ${reach.sales === "money" ? "facts.orders where counted" : "facts.units"}`)
-    const to = asked.to ?? (asked.from && (!newest || asked.from > newest) ? asked.from : newest ?? new Date().toISOString().slice(0, 10)), from = asked.from ?? (asked.last === "all" ? oldest ?? to : asked.last === "month" ? `${to.slice(0, 7)}-01` : asked.last === "year" ? `${to.slice(0, 4)}-01-01` : addDays(to, 1 - (asked.last ?? 90)))
+    // Orders of a chosen status that is no sale can be newer than the newest sale: those of today that wait for payment.
+    const [late] = asked.status && reach.sales === "money" ? await tx.query<{ day: string | null }>("select max(day) as day from facts.orders where status = $1", [asked.status]) : [], end = late?.day && (!newest || late.day > newest) ? late.day : newest
+    const to = asked.to ?? (asked.from && (!end || asked.from > end) ? asked.from : end ?? new Date().toISOString().slice(0, 10)), from = asked.from ?? (asked.last === "all" ? oldest ?? to : asked.last === "month" ? `${to.slice(0, 7)}-01` : asked.last === "year" ? `${to.slice(0, 4)}-01-01` : addDays(to, 1 - (asked.last ?? 90)))
     if (from > to) refuse("The first day must come before the last day.")
     const days = daysIn({ from, to })
     if (days > 366 * 10) refuse("Choose at most ten years.")

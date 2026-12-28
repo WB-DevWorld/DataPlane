@@ -74,7 +74,7 @@ export type Clean = { line: number; row: Record<string, string | number | boolea
 
 /** Settings of a source that decide how its rows are read. */
 export type Reading = {
-  currency: string; channel?: Channel | undefined; property?: string | undefined; span?: "day" | "month" | "period" | undefined; first_day?: string | undefined; last_day?: string | undefined
+  currency: string; channel?: Channel | undefined; property?: string | undefined; /** Where the website begins, such as /shop, for addresses that leave it out. */ below?: string | undefined; span?: "day" | "month" | "period" | undefined; first_day?: string | undefined; last_day?: string | undefined
   /** How dates like 03/04/2026 are meant. Without it such a date is refused, not guessed. */
   dates?: "day first" | "month first" | undefined
   /** Order statuses that count as a sale. */
