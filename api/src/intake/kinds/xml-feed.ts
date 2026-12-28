@@ -49,7 +49,7 @@ export const xmlFeed: Connector = {
   settings: [
     { name: "address", label: "Address of the list", type: "address", needed: true, help: "It must start with https:// and hold no key." },
     ...KEY,
-    { name: "element", label: "Name of the element that is repeated", type: "text", needed: true, help: "Such as item, for a list written <item>…</item><item>…</item>. Exactly as in the file, with what stands before a colon." },
+    { name: "element", label: "Name of the element that is repeated", type: "text", needed: true, leads: true, help: "Such as item, for a list written <item>…</item><item>…</item>. Exactly as in the file, with what stands before a colon." },
     { ...COLUMNS, help: `${COLUMNS.help} An attribute has @ before its name: number = @id.` },
   ],
   ...feed(read),

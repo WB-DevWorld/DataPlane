@@ -135,6 +135,13 @@ describe("cost, stock and both channels", () => {
     const all = { worth: 196, unpriced: 4, profit: 118, pricedGross: 460, gross: 570 }   // unpriced: rope, pan, cable, fuse
     for (const page of ["", "size=1", "size=1&page=3", "size=1&sort=worth"]) expect([page, (await get(`/tables/products?${MARCH}&${page}`)).sums]).toEqual([page, all])
     expect((await get(`/tables/products?${MARCH}&category=Kitchen`)).sums).toEqual({ worth: null, unpriced: 1, profit: null, pricedGross: null, gross: 80 })
+    // The pan: 7 in stock at 80, one sold for 80. A quarter on top of the cost makes its cost 64. Without the rule, no guess.
+    process.env.USUAL_MARKUP = "25"
+    try {
+      const { sums, rows } = await get(`/tables/products?${MARCH}&category=Kitchen`)
+      expect(sums).toMatchObject({ worth: null, profit: null, rule: { percent: 25, worth: 448, profit: 16 } }); expect(rows[0]).toMatchObject({ cost: null, rule_cost: 64, worth: null, profit: null })
+      expect((await s.ask("marketing", `/tables/products?${MARCH}`)).text).not.toContain("rule")
+    } finally { delete process.env.USUAL_MARKUP }
     expect((await get(`/tables/products?${MARCH}&channel=online`)).sums).toMatchObject({ profit: 1, pricedGross: 20, gross: 100 })
   })
   it("sorts and selects", async () => {

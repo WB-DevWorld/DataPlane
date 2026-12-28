@@ -48,7 +48,7 @@ export function fitting(work: Work, columns: string[]): string {
   return `the columns: ${columns.slice(0, 40).join(", ")}. ${fit.length ? `They fit: ${fit.map((r) => RECORDS[r].name).join(", ")}. Switch on only the one that is meant.` : "They fit none of our lists yet: name the columns."}`
 }
 export const offersOf = (delay: string) => (Object.keys(RECORDS) as RecordKind[]).map((record) => ({ name: record, label: RECORDS[record].name, record, everyMinutes: 1440, delay }))
-export const COLUMNS: Setting = { name: "columns", label: "Which column is what", type: "long text", help: "One on each line, our name first: placed_at = order date. Leave empty when the columns already have our names or usual ones." }
+export const COLUMNS: Setting = { name: "columns", label: "Which column is what", type: "long text", leads: true, help: "One on each line, our name first: placed_at = order date. Leave empty when the columns already have our names or usual ones." }
 export const KEY: Setting[] = [
   { name: "key", label: "Key, if one is needed", type: "secret", help: "Sent exactly as typed. If the other side wants the word Bearer or Token before it, type that too." },
   { name: "header", label: "Name of the header for the key", type: "text", usual: "Authorization", help: "Some want another one, such as X-Api-Key." },
@@ -72,7 +72,7 @@ export const jsonFeed: Connector = {
   settings: [
     { name: "address", label: "Address of the list", type: "address", needed: true, help: "It must start with https:// and hold no key." },
     ...KEY,
-    { name: "list", label: "Where the list stands in the JSON", type: "text", help: "Such as data.items. Leave empty when the answer is the list, or holds only one." },
+    { name: "list", label: "Where the list stands in the JSON", type: "text", leads: true, help: "Such as data.items. Leave empty when the answer is the list, or holds only one." },
     COLUMNS,
   ],
   ...feed(read),

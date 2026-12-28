@@ -56,7 +56,7 @@ export async function summary(tx: Tx, l: Look) {
 }
 
 export type Step = "day" | "week" | "month"
-const BUCKET: Record<Step, string> = { day: "to_char(day, 'YYYY-MM-DD')", week: "to_char(date_trunc('week', day), 'YYYY-MM-DD')", month: "to_char(day, 'YYYY-MM-01')" }
+export const BUCKET: Record<Step, string> = { day: "to_char(day, 'YYYY-MM-DD')", week: "to_char(date_trunc('week', day), 'YYYY-MM-DD')", month: "to_char(day, 'YYYY-MM-01')" }
 /** Every piece of time is there, also those without a sale. `part`: the period begins or ends inside it, so it can't be compared with whole ones. */
 export async function overTime(tx: Tx, l: Look, step: Step) {
   const line = async (r: Range) => {

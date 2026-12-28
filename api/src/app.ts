@@ -10,6 +10,8 @@ export async function makeApp(logger: ("error" | "warn")[] | false = ["error", "
   checkSettings()
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger })
   app.disable("x-powered-by")
+  // Postgres can't hold this character, and no real question has it.
+  app.use((req: express.Request, res: express.Response, next: express.NextFunction) => { if (/%00|\0/.test(req.url)) res.status(400).json({ statusCode: 400, message: "This address holds a character that can't be used." }); else next() })
   // A signature stands for the very bytes that came, so a call from another system is read here, before anything else reads it.
   app.use("/hooks", express.raw({ type: () => true, limit: "1mb", inflate: false }))
   // An uploaded file is read by its own address, and only once it is known who sends it.

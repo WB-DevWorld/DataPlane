@@ -82,8 +82,8 @@ const PLANS: Record<RecordKind, Plan> = {
       const good = rows.filter((r) => {
         const old = was.get(String(r.row.number))
         // A shop that was emptied and started again can give an old number to a new order. The old sale stays.
-        if (old && old.day !== r.row.day) { refuse(r, `order ${r.row.number} is already known with another date (${old.day}). Give a restarted shop a name of its own`); return false }
-        if (old && old.channel !== r.row.channel) { refuse(r, `order ${r.row.number} is already known as ${old.channel}`); return false }
+        if (old && old.day !== r.row.day) { refuse(r, `order ${r.row.number} is already known with another date. Give a restarted shop a name of its own`); return false }
+        if (old && old.channel !== r.row.channel) { refuse(r, `order ${r.row.number} is already known in the other channel`); return false }
         return true
       })
       return run(good, at, { shop }).map((r) => ({ ...r, buyer_known: (r as Record<string, unknown>).buyer_known ?? false }))
@@ -130,6 +130,17 @@ const PLANS: Record<RecordKind, Plan> = {
   search_totals: search("facts.search_totals", ["part", "value", "clicks", "impressions", "position"], ["part", "value"]),
   visits: { table: "facts.visits", key: ["site", "day", "country", "device", "came_from"], columns: ["site", "day", "country", "device", "came_from", "visits", "visitors", "views", "run_id"],
     prepare: async (_, rows, at) => { if (!at.reading.property) throw new Error("This source doesn't say which website it speaks of"); return run(rows, at, { site: at.reading.property }) } },
+  ads: { table: "facts.ads", key: ["platform", "account", "campaign", "day"], columns: ["platform", "account", "campaign", "day", "name", "clicks", "impressions", "conversions", "currency", "cost", "conversion_value", "run_id"], prepare: async (_, rows, at) => run(rows, at) },
+  listings: { table: "facts.listings", key: ["shop", "platform", "number"], columns: ["shop", "platform", "number", "name", "state", "reasons", "at", "run_id"],
+    // As with stock: an older list never replaces a newer one, and a list that says the same again is only newer.
+    async prepare(client, rows, at, refuse) {
+      const shop = shopOf(at), { rows: there } = await client.query<{ platform: string; number: string; at: Date }>("select platform, number, at from facts.listings where shop = $1 and number = any($2)", [shop, rows.map((r) => r.row.number)])
+      const newest = new Map(there.map((t) => [`${t.platform}\u0001${t.number}`, +t.at]))
+      return run(rows.filter((r) => { const old = +new Date(String(r.row.at)) < (newest.get(`${r.row.platform}\u0001${r.row.number}`) ?? -Infinity); if (old) refuse(r, "a newer state of this product is already stored"); return !old }), at, { shop })
+    },
+    async after(client, rows, at) {
+      await client.query("update facts.listings l set at = g.at from jsonb_to_recordset($2) as g(platform text, number text, at timestamptz) where l.shop = $1 and l.platform = g.platform and l.number = g.number and l.at < g.at", [shopOf(at), JSON.stringify(rows.map(({ row }) => row))])
+    } },
   measures: { table: "facts.measures", key: ["source_id", "name", "at", "about"], columns: ["source_id", "name", "at", "about", "value", "unit", "kind", "run_id"], prepare: async (_, rows, at) => run(rows, at, { source_id: at.sourceId }) },
   ranking: {
     table: "facts.ranked", key: ["ranking_id", "product_id"], columns: ["ranking_id", "product_id", "place", "part", "confidence", "score", "sales_score", "commercial_score", "search_score", "growth_score", "search_part", "why_part", "why_sales", "why_search", "action", "shop_action"],
@@ -167,6 +178,17 @@ export async function dropVisits(client: pg.PoolClient, days: readonly string[],
   await client.query(`with given as (select * from jsonb_to_recordset($1) as x(day date, country text, device text, came_from text)),
       gone as (delete from facts.visits v where site = $2 and day = any($3::date[]) and not exists (select from given g where (g.day, g.country, g.device, g.came_from) = (v.day, v.country, v.device, v.came_from)) returning v.*)
     insert into intake.before (run_id, record, key, was) select $4, 'visits', concat_ws(' ', site, day, country, device, came_from), to_jsonb(gone) from gone`, [JSON.stringify(rows.map(({ row }) => row)), at.reading.property, days, at.runId])
+}
+/** Takes out adverts of these days and accounts that the platform no longer has: a corrected day can lose a campaign. How they were is kept. */
+export async function dropAds(client: pg.PoolClient, days: readonly string[], rows: Clean[], at: Place) {
+  await client.query(`with given as (select * from jsonb_to_recordset($1) as x(platform text, account text, campaign text, day date)),
+      gone as (delete from facts.ads a where day = any($2::date[]) and (platform, account) in (select platform, account from given) and not exists (select from given g where (g.platform, g.account, g.campaign, g.day) = (a.platform, a.account, a.campaign, a.day)) returning a.*)
+    insert into intake.before (run_id, record, key, was) select $3, 'ads', concat_ws(' ', platform, account, campaign, day), to_jsonb(gone) from gone`, [JSON.stringify(rows.map(({ row }) => row)), days, at.runId])
+}
+/** Takes out products that this source no longer lists. What another source brought stays. */
+export async function dropListings(client: pg.PoolClient, since: string, at: Place) {
+  await client.query(`with gone as (delete from facts.listings l using intake.runs r where r.id = l.run_id and r.source_id = $1 and l.shop = $2 and l.at < $3 returning l.*)
+    insert into intake.before (run_id, record, key, was) select $4, 'listings', concat_ws(' ', shop, platform, number), to_jsonb(gone) from gone`, [at.sourceId, shopOf(at), since, at.runId])
 }
 /** Columns that are made from a field with another name. */
 const FROM: Record<string, string> = { path: "address", parent_number: "parent", product_number: "product", choice_number: "choice" }

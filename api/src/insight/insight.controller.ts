@@ -6,6 +6,7 @@ import { AnyPerson, Me, Needs } from "../access/guard.js"
 import type { Person, Right } from "../access/rights.js"
 import { Database } from "../base/database.js"
 import { refuse, Shape } from "../base/refuse.js"
+import { AD_SORTS, campaigns, LISTING_SHOW, listings, summary as adsSummary } from "./ads.js"
 import { csv, excel } from "./download.js"
 import { findings } from "./findings.js"
 import { INTENTS } from "./intent.js"
@@ -25,6 +26,8 @@ const Search = LookShape.extend({ ...paged, sort: z.enum(SEARCH_SORTS as [string
 const Words = Search.extend({ intent: z.enum(INTENTS).optional(), branded: z.enum(["yes", "no"]).optional() })
 const Pairs = LookShape.extend({ ...paged, product: id.optional() }), Ranked = LookShape.extend({ ...paged, part: z.string().max(100).optional(), top: z.coerce.number().int().min(1).max(1000).optional() })
 
+const Ads = LookShape.extend({ ...paged, sort: z.enum(AD_SORTS as [string, ...string[]]).optional(), platform: z.string().max(100).optional() }), Listings = LookShape.extend({ ...paged, show: z.enum(LISTING_SHOW).optional() })
+
 /** Every table a person can page through or download: one function for both, so a download can't show more than the screen. */
 const TABLES: Record<string, { needs: Right[]; shape: z.ZodType<Asked & { page: number; size: number }>; rows(tx: Tx, l: Look, a: never, me: Person): Promise<{ whole: number; rows: Record<string, unknown>[] }> }> = {
   products: { needs: ["products.see"], shape: Products as never, rows: (tx, l, a, me) => products(tx, l, a, me) },
@@ -32,6 +35,8 @@ const TABLES: Record<string, { needs: Right[]; shape: z.ZodType<Asked & { page: 
   "search-pages": { needs: ["search.see"], shape: Search as never, rows: (tx, l, a) => pages(tx, l, a) },
   "search-words": { needs: ["search.see"], shape: Words as never, rows: (tx, l, a) => words(tx, l, a) },
   together: { needs: ["sales.units"], shape: Pairs as never, rows: (tx, l, a) => together(tx, l, a) },
+  ads: { needs: ["search.see"], shape: Ads as never, rows: (tx, l, a) => campaigns(tx, l, a) },
+  listings: { needs: ["search.see"], shape: Listings as never, rows: (tx, _, a) => listings(tx, a) },
   ranking: { needs: ["products.see"], shape: Ranked as never, rows: (tx, l, a) => ranking(tx, l, a) },
 }
 const MOST_ROWS = 50_000
@@ -61,6 +66,7 @@ export class InsightController {
   @Needs("search.see") @Get("search") search(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, searchSummary) }
   @Needs("search.see") @Get("search/words") wordKinds(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, async (tx, l) => (await wordKinds(tx, l)) ?? { set: null }) }
   @Needs("search.see") @Get("visits") visits(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, visits) }
+  @Needs("search.see") @Get("ads") ads(@Me() me: Person, @Query(new Shape(Time)) a: z.output<typeof Time>) { return this.answer(me, a, (tx, l) => adsSummary(tx, l, a.step)) }
   @Needs("products.see") @Get("findings") findings(@Me() me: Person, @Query(new Shape(LookShape)) a: Asked) { return this.answer(me, a, (tx, l) => findings(tx, l, me)) }
   /** What is missing or doesn't fit in everything we hold. No dates: a fault of last year still counts. */
   @Needs("sources.see") @Get("quality") quality(@Me() me: Person) { return quality(this.db, me) }

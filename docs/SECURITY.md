@@ -21,7 +21,9 @@ The list is in [`api/src/access/rights.ts`](../api/src/access/rights.ts). In sho
 | Marketing and search, Viewer | **none** | none | no | no |
 | Data administrator | **none** | none | no | manages |
 
-Everyone sees products, prices and Google searches. Single rights can be added to or taken from one person.
+Everyone sees products, prices and Google searches, clicks on adverts, and which products Google Merchant Center refuses. What adverts
+cost, in which currency, and the value their platforms claim has a right of its own (`ads.money`): the super administrator, business
+owner, management and marketing have it. Single rights can be added to or taken from one person.
 
 The product ranking is made from sales of both channels together. Its place, group, sales reasons and shop advice are therefore
 only for people who see both; all others get the ranking by search.
@@ -33,7 +35,8 @@ rows and why rows were refused, not the rows.
 
 1. The server asks for the rights at every address. An address without a rule answers nobody.
 2. Questions about the business run in PostgreSQL as one of three logins without the right to write: one sees no sales, one units,
-   one money. Rows of the other channel are hidden by the database itself. So a mistake in the program still shows nothing.
+   one money. Rows of the other channel are hidden by the database itself. The money of adverts is closed to all three, and opens through
+   a view only when the person has the right. So a mistake in the program still shows nothing.
 
 The page "Data quality" needs the right to look at data sources. Its checks on orders, money, staff, cost prices and stock appear only
 for people who may see those anyway, and only for their channel. The page names what it leaves out.

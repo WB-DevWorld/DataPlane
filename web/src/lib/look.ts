@@ -5,7 +5,7 @@ type Params = { get(name: string): string | null }
 
 const DATES: readonly LookKey[] = ["from", "to", "last", "compare"], PRODUCTS: readonly LookKey[] = ["channel", ...DATES, "category", "brand", "supplier", "currency"], but = (keys: readonly LookKey[], ...not: LookKey[]) => keys.filter((k) => !not.includes(k))
 /** Which filters mean something on which screen, as `filters` says in SCREENS. The physical and the online store are their own channel, and a comparison needs both. */
-const TAKES: Record<string, readonly LookKey[]> = { "": LOOK, orders: LOOK, till: but(LOOK, "channel"), online: but(LOOK, "channel"), products: PRODUCTS, ranking: PRODUCTS, stock: PRODUCTS, together: PRODUCTS, todo: PRODUCTS, compare: but(PRODUCTS, "channel"), search: DATES, systems: DATES }
+const TAKES: Record<string, readonly LookKey[]> = { "": LOOK, orders: LOOK, till: but(LOOK, "channel"), online: but(LOOK, "channel"), products: PRODUCTS, ranking: PRODUCTS, stock: PRODUCTS, together: PRODUCTS, todo: PRODUCTS, compare: but(PRODUCTS, "channel"), search: DATES, ads: DATES, systems: DATES }
 /** The filters of a screen. Screens without the bar show no filtered figures, so they only pass the filters on. */
 export const takes = (path: string) => TAKES[path.split(/[/?]/)[1] ?? ""] ?? LOOK
 /** Filters in the address that this screen can't use, so that it can say so. */

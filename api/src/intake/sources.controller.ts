@@ -19,7 +19,7 @@ const SetChange = z.strictObject({ active: z.boolean().optional(), everyMinutes:
 
 /** What somebody must be allowed to see before a raw row of a record is shown. Whatever isn't named here counts as sales. */
 const SALES: Right[] = ["sales.money", "orders.see", "staff.see", "channel.till", "channel.online"], SEARCH: Right[] = ["search.see"]
-const RAW: Record<string, Right[]> = { products: ["products.see"], stock: ["stock.see"], costs: ["costs.see"], search_pages: SEARCH, search_words: SEARCH, search_totals: SEARCH, visits: SEARCH }
+const RAW: Record<string, Right[]> = { products: ["products.see"], stock: ["stock.see"], costs: ["costs.see"], search_pages: SEARCH, search_words: SEARCH, search_totals: SEARCH, visits: SEARCH, ads: [...SEARCH, "ads.money"], listings: SEARCH }
 
 @Controller("sources")
 export class SourcesController {
@@ -74,9 +74,9 @@ export class SourcesController {
     // Only the secrets that were typed again are replaced.
     const secrets = given.secrets ? { ...open(s.secret, id), ...given.secrets } : null, { reading, ...old } = s.settings as Record<string, unknown>
     if (given.settings || secrets) fits(kind, (given.settings ?? old) as Record<string, string>, secrets ?? {}, false)
-    // A key goes only to the address it was typed for: whoever changes the address types the key again.
+    // A key works only for the address and the question it was typed for. Another choice of columns could bring totals in as names.
     const moved = given.settings && kind.settings.some((f) => (f.type === "address" || f.leads) && given.settings![f.name] !== old[f.name] && (given.settings![f.name] || old[f.name]))
-    if (moved && Object.keys(open(s.secret, id)).some((name) => !given.secrets?.[name])) refuse("The way to the source is new, so type the key again.")
+    if (moved && Object.keys(open(s.secret, id)).some((name) => !given.secrets?.[name])) refuse("This changes where the data comes from or which data it is, so type the key again.")
     await this.db.query("update intake.sources set name = coalesce($2, name), active = coalesce($3, active), settings = $4, secret = coalesce($5, secret) where id = $1",
       [id, given.name ?? null, given.active ?? null, { ...(given.settings ?? old), reading: given.reading ?? reading ?? {} }, secrets ? seal(secrets, id) : null])
     await this.actions.note(me, "source changed", { id, name: s.name, changed: Object.keys(given), ...(given.active === undefined ? {} : { active: given.active }) })

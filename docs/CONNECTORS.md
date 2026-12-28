@@ -15,7 +15,7 @@ Rules for `pull`:
 - When the pages can shift while you read, go on from the last moment seen (`onward` in `ask.ts`), not from a page number.
 - Look back a little at the end, so that late changes still arrive.
 - One question can fill several records: a batch may name its own `record`. Give what is pointed at first: orders, then their lines.
-- When a source moves figures from one row of a day to another, name the day in `days`, so that the old row goes away (visits only).
+- When a source moves figures from one row of a day to another, name the day in `days`, so that the old row goes away (visits and adverts only). A whole list of products on a platform names its moment in `since`, so that products no longer listed go away.
 - Ask only for the fields you need. Never deliver names, phones, emails or addresses of customers.
 - Use only `work.fetch`. A connection of another kind goes to the address that `resolve` in `network.ts` gives, and nowhere else. A setting that says where a key goes, and is no web address, is marked `leads`. Throw `Trouble` with words a person can act on, and never put a key in an address or in a message.
 
@@ -74,6 +74,38 @@ Fetched for each day until yesterday: visits (`sessions`), visitors (`totalUsers
 - Google may leave out very small groups or put rare ones together as `(other)`. What it doesn't know it calls `(not set)`.
 - Days are days in the time zone of the property.
 - If the same website also comes from Umami, they are two websites here. The page with visits shows the one with more.
+
+## Google Ads
+
+**Key:** in Google Cloud, switch on the Google Ads API, make a service account without any role, and make a JSON key for it. In Google Ads, add its email address under Admin > Access and security with read-only access. Google's scope `adwords` has no reading-only form, so that access level is what keeps the key from changing anything. Google also wants a **developer token** from the API Center of a manager account; organisations in Google's trial without tokens leave the box empty. If the key belongs to a manager account, give that number too.
+
+Fetched for each day until yesterday and each campaign (API v26): cost, clicks, impressions, conversions and their value, in the currency of the account. The first fetch asks for 36 months, because Google keeps single days for 37. Google adds a purchase to the day of the click, so the last 30 days are read again and replace the old rows; purchases that come later than that are missed.
+
+## Google Merchant Center
+
+The old Content API for Shopping was switched off on 18 August 2026. This uses its successor, the Merchant API (reports v1).
+
+**Key:** in Google Cloud, switch on the Merchant API, make a service account without any role, and make a JSON key for it. In Merchant Center, add its email address under Settings > Access and services > People and access with the right **Read-only**. Google also asks that the Cloud project is registered once with the Merchant Center (`developerRegistration:registerGcp`), by somebody with the right Admin. We don't do that for you, because this connector only reads.
+
+| Offer | What is fetched |
+|---|---|
+| Products | All products each time: shown, limited, refused or pending, and the reasons. A product that is there for several countries and not in the same state counts as limited. Products no longer there go here too. |
+| Clicks on free listings | For each day: clicks, impressions and conversions. Clicks on paid adverts are left out, because Google Ads brings them. |
+
+- A product is found by its number or its SKU in the shop named here, large and small letters alike. If two products fit, none is taken. If a plugin puts letters before the number (`gla_12`), name them in the settings.
+- Reasons are Google's codes in plain letters, such as *image link broken*.
+- Use one Merchant Center for each shop name. With two, the same product number would overwrite itself.
+
+## Meta Ads (Facebook and Instagram)
+
+**Key:** in the business settings, make a system user, give it the ad account with *View performance* only, and make a token with the permission `ads_read` only. If the app has *Require App Secret* switched on, give the app secret too.
+
+Fetched for each day until yesterday and each campaign (Marketing API v27.0): spend, impressions, clicks (all clicks, not only those to the website), purchases and their value, in the currency of the account. The first fetch asks for 36 months; Meta gives 37. Meta corrects its figures for 28 days, so the last 30 are read again.
+
+- Meta names one purchase in several ways. One of them is taken, the widest first (`omni_purchase`), and none are added up. Without a purchase the field stays empty.
+- Meta answers "too many questions" and "wrong token" with the same fault, so both are tried again.
+
+**For all adverts:** each platform claims every customer it touched, so purchases of two platforms are never added up, and the value they claim is never added to sales. A file or a web address can bring the same two records, *Adverts* and *Products on Google and other platforms*; it needs columns for the platform and the account.
 
 ## Cloudflare
 

@@ -36,19 +36,21 @@ const COLUMNS: Column[] = [
   { id: "units_online", name: "Units, online", sort: "online", number: true, needs: BOTH, cell: (r) => count(r.units_online) },
   { id: "gross_till", name: "Sales, shop", number: true, needs: [...BOTH, "sales.money"], cell: (r, c) => money(r.gross_till, c) },
   { id: "gross_online", name: "Sales, online", number: true, needs: [...BOTH, "sales.money"], cell: (r, c) => money(r.gross_online, c) },
+  { id: "rule_cost", name: "Cost by our rule (guess)", number: true, hidden: true, needs: "costs.see", cell: (r, c) => money(r.rule_cost, c, true) },
   { id: "place", name: "Rank", sort: "place", number: true, needs: BOTH, cell: (r) => count(r.place) },
 ]
 /** The columns of a screen, in its order. */
 export const columns = (ids: string, hidden = ""): Column[] => ids.split(" ").map((id) => ({ ...COLUMNS.find((c) => c.id === id)!, hidden: hidden.split(" ").includes(id) }))
 
-type Sums = { worth?: number | null; unpriced?: number; profit?: number | null; pricedGross?: number | null; gross?: number | null } | null
+type Sums = { worth?: number | null; unpriced?: number; profit?: number | null; pricedGross?: number | null; gross?: number | null; rule?: { percent: number; worth?: number | null; profit?: number | null } } | null
 /** Over all rows of the table and not only this page. Without the right to see them the server leaves them out, and then nothing stands here. */
 export function StockSum({ sums, currency }: { sums: Sums; currency: string }) {
   if (!sums || sums.worth === undefined) return null
-  return <p className="border-b border-line p-3">Money tied up in these products: <b className="font-semibold tabular-nums">{sums.worth === null ? "not known" : money(sums.worth, currency)}</b>. <span className="text-soft">{sums.unpriced ? `${count(sums.unpriced)} of them ${sums.unpriced === 1 ? "is in stock but has" : "are in stock but have"} no full cost price in ${currency}, so what they are worth is missing here.` : "At the newest cost price."}</span></p>
+  return <p className="border-b border-line p-3">Money tied up in these products: <b className="font-semibold tabular-nums">{sums.worth === null ? "not known" : money(sums.worth, currency)}</b>. <span className="text-soft">{sums.unpriced ? `${count(sums.unpriced)} of them ${sums.unpriced === 1 ? "is in stock but has" : "are in stock but have"} no full cost price in ${currency}, so what they are worth is missing here.` : "At the newest cost price."}</span>{sums.rule?.worth ? <span className="mt-1 block text-soft">By our pricing rule ({few(sums.rule.percent)}% on top of the cost), those would hold about <b className="font-medium">{money(sums.rule.worth, currency)}</b> more. That is a guess from their prices, not a recorded cost.</span> : null}</p>
 }
+const ByRule = ({ sums, currency }: { sums: NonNullable<Sums>; currency: string }) => (sums.rule?.profit ? <span className="mt-1 block text-soft">By our pricing rule ({few(sums.rule.percent)}% on top of the cost), the products without a cost price would bring about <b className="font-medium">{money(sums.rule.profit, currency)}</b>. That is a guess and not a proven profit.</span> : null)
 export function ProfitSum({ sums, currency }: { sums: Sums; currency: string }) {
   if (!sums || sums.profit === undefined) return null
-  if (sums.profit === null) return <p className="border-b border-line p-3 text-soft">{sums.gross ? "No profit can be estimated: none of the products that sold here has a cost price." : "Nothing here was sold in this time, so there is no profit to estimate."}</p>
-  return <p className="border-b border-line p-3">Estimated profit: <b className="font-semibold tabular-nums">{money(sums.profit, currency)}</b>. <span className="text-soft">An estimate: sales before refunds, minus the units at their newest cost price. {sums.gross ? `It rests on ${percent((sums.pricedGross ?? 0) / sums.gross)} of these sales. ${(sums.pricedGross ?? 0) < sums.gross ? "The other products have no cost price." : ""}` : ""}</span></p>
+  if (sums.profit === null) return <p className="border-b border-line p-3 text-soft">{sums.gross ? "No profit can be estimated: none of the products that sold here has a cost price." : "Nothing here was sold in this time, so there is no profit to estimate."}<ByRule sums={sums} currency={currency} /></p>
+  return <p className="border-b border-line p-3">Estimated profit: <b className="font-semibold tabular-nums">{money(sums.profit, currency)}</b>. <span className="text-soft">An estimate: sales before refunds, minus the units at their newest cost price. {sums.gross ? `It rests on ${percent((sums.pricedGross ?? 0) / sums.gross)} of these sales. ${(sums.pricedGross ?? 0) < sums.gross ? "The other products have no cost price." : ""}` : ""}</span><ByRule sums={sums} currency={currency} /></p>
 }

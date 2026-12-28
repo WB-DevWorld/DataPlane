@@ -16,6 +16,9 @@ export const PRODUCT_SORTS = Object.keys(SORTS) as ProductSort[]
 export const PRODUCT_SHOW = ["all", "sold", "unsold", "reorder", "wanted", "resting", "sought", "nocost", "zero", "offline", "both", "thin"] as const
 export type ProductsAsked = { q?: string | undefined; sort?: ProductSort | undefined; show?: (typeof PRODUCT_SHOW)[number] | undefined; page: number; size: number; /** Adds `fits`: every selection of PRODUCT_SHOW that the product is in. For findings, which need them all at once. */ fits?: boolean }
 
+/** Our rule for prices, in percent on top of the cost. It gives a cost where none is recorded, always shown apart: a rule is no proof. */
+const markup = () => { const n = Number(process.env.USUAL_MARKUP); return n > 0 ? n / 100 : null }
+
 export async function products(tx: Tx, l: Look, a: ProductsAsked, me: Person) {
   const v = values(), has = me.rights, units = l.reach.sales !== "none", money = l.reach.sales === "money", stock = has.has("stock.see"), costs = has.has("costs.see"), google = has.has("search.see")
   const sort = a.sort ?? (money ? "gross" : units ? "units" : google ? "clicks" : "name"), show = a.show ?? "all"
@@ -40,25 +43,27 @@ export async function products(tx: Tx, l: Look, a: ProductsAsked, me: Person) {
       -- A product with choices has what its choices have.
       kept as (select coalesce(c.parent_id, c.id) as product_id, sum(s.quantity) filter (where c.parent_id is not null) as choices, sum(s.quantity) filter (where c.parent_id is null) as own, bool_or(s.state = 'in') filter (where c.parent_id is not null) as choice_in, bool_or(s.state = 'in') filter (where c.parent_id is null) as own_in, bool_or(c.parent_id is not null) as has_choices,
         -- One size without a cost price makes the worth unknown: a part of it would look like the whole.
-        case when count(*) filter (where s.quantity > 0 and c.parent_id is not null and coalesce(k.cost, kp.cost) is null) = 0 then sum(s.quantity * coalesce(k.cost, kp.cost)) filter (where s.quantity > 0 and c.parent_id is not null) end as choices_worth, sum(s.quantity * k.cost) filter (where s.quantity > 0 and c.parent_id is null) as own_worth
-        from facts.stock s join facts.products c on c.id = s.product_id left join priced k on k.product_id = c.id left join priced kp on kp.product_id = c.parent_id group by 1),
+        case when count(*) filter (where s.quantity > 0 and c.parent_id is not null and coalesce(k.cost, kp.cost) is null) = 0 then sum(s.quantity * coalesce(k.cost, kp.cost)) filter (where s.quantity > 0 and c.parent_id is not null) end as choices_worth, sum(s.quantity * k.cost) filter (where s.quantity > 0 and c.parent_id is null) as own_worth,
+        coalesce(sum(s.quantity * coalesce(c.price, u.price)) filter (where s.quantity > 0 and c.parent_id is not null), sum(s.quantity * c.price) filter (where s.quantity > 0 and c.parent_id is null)) as at_price
+        from facts.stock s join facts.products c on c.id = s.product_id left join priced k on k.product_id = c.id left join priced kp on kp.product_id = c.parent_id left join facts.products u on u.id = c.parent_id group by 1),
       paid as (select coalesce(c.parent_id, c.id) as product_id, coalesce(max(k.cost) filter (where c.parent_id is null), avg(k.cost)) as cost from priced k join facts.products c on c.id = k.product_id group by 1),
       x as (select p.id, p.number, p.sku, p.name, p.state, p.brand, p.price, p.currency, p.picture, (select string_agg(category, ', ' order by category) from facts.product_categories c where c.product_id = p.id and c.lowest) as categories,
           sold.units, sold.gross, sold.orders, sold.units_till, sold.units_online, sold.gross_till, sold.gross_online, was.units as units_before, was.gross as gross_before, ${money ? "case when was.gross > 0 then (coalesce(sold.gross, 0) - was.gross) / was.gross end" : "case when was.units > 0 then (coalesce(sold.units, 0) - was.units) / was.units end"} as growth, last.last_sale,
           clicked.clicks, clicked.impressions, clicked.position, ${l.reach.ranking ? "r.place, r.part" : "null::int as place, null::text as part"},
           case when kept.has_choices then coalesce(choices, own) else own end as stock, case when kept.has_choices then case when choice_in then 'in' else 'out' end when own_in then 'in' when own_in is false then 'out' end as stock_state,
-          paid.cost, case when kept.has_choices and choices is not null then choices_worth else own_worth end as worth
+          paid.cost, case when kept.has_choices and choices is not null then choices_worth else own_worth end as worth, case when p.currency = ${v.$(l.currency)} then kept.at_price end as at_price
         from facts.products p left join sold on sold.product_id = p.id left join was on was.product_id = p.id left join last on last.product_id = p.id left join clicked on clicked.product_id = p.id left join kept on kept.product_id = p.id left join paid on paid.product_id = p.id
           ${l.reach.ranking ? "left join facts.rankings k on k.current left join facts.ranked_place r on r.ranking_id = k.id and r.product_id = p.id" : ""} where ${where.join(" and ")}),
       y as (select x.*, case when units > 0 and stock >= 0 then round(stock / (units / ${v.$(l.days)}::numeric)) end as days_left,
         case when units > 0 and stock > 0 then units * 365 / ${v.$(l.days)}::numeric / stock end as turns, gross - units * cost as profit, case when gross > 0 then (gross - units * cost) / gross end as margin from x)
-    select *, ${a.fits ? `array_remove(array[${Object.entries(picks).map(([k, is]) => `case when ${is} then '${k}' end`).join(", ")}], null) as fits,` : ""} count(*) over ()::int as whole, sum(worth) over () as all_worth, (count(*) filter (where stock > 0 and worth is null) over ())::int as unpriced, sum(profit) over () as all_profit, sum(gross) over () as all_gross, sum(gross) filter (where cost is not null) over () as priced_gross from y where ${picks[show]} order by ${SORTS[sort]}, id limit ${v.$(a.size)} offset ${v.$((a.page - 1) * a.size)}`, v.all)
-  const first = rows[0] as Record<string, number | null> | undefined
+    select *, ${a.fits ? `array_remove(array[${Object.entries(picks).map(([k, is]) => `case when ${is} then '${k}' end`).join(", ")}], null) as fits,` : ""} count(*) over ()::int as whole, sum(worth) over () as all_worth, (count(*) filter (where stock > 0 and worth is null) over ())::int as unpriced, sum(profit) over () as all_profit, sum(gross) over () as all_gross, sum(at_price) filter (where worth is null) over () as unpriced_at_price, sum(gross) filter (where cost is not null) over () as priced_gross from y where ${picks[show]} order by ${SORTS[sort]}, id limit ${v.$(a.size)} offset ${v.$((a.page - 1) * a.size)}`, v.all)
+  const rule = markup(), over = (x: number | null | undefined, by: number) => (x ? Math.round(x / by * 100) / 100 : null), first = rows[0] as Record<string, number | null> | undefined
   return { search: clicks.set, whole: rows[0]?.whole ?? 0, sort, show,
     /** Over all rows, not only this page. Profit is an estimate: sales before refunds, minus units times the newest cost price. */
-    sums: costs && first ? { ...(stock ? { worth: first.all_worth, unpriced: first.unpriced } : {}), ...(money ? { profit: first.all_profit, pricedGross: first.priced_gross, gross: first.all_gross } : {}) } : null,
-    rows: rows.map(({ whole: _, all_worth, unpriced, all_profit, all_gross, priced_gross, stock: s, days_left, turns, cost, worth, profit, margin, units_till, units_online, gross_till, gross_online, ...r }) => ({ ...r,
-      ...(l.reach.ranking ? { units_till, units_online, gross_till, gross_online } : {}), ...(stock ? { stock: s, days_left, turns } : {}), ...(costs ? { cost, ...(stock ? { worth } : {}), ...(money ? { profit, margin } : {}) } : {}) })) }
+    sums: costs && first ? { ...(stock ? { worth: first.all_worth, unpriced: first.unpriced } : {}), ...(money ? { profit: first.all_profit, pricedGross: first.priced_gross, gross: first.all_gross } : {}),
+      ...(rule ? { rule: { percent: rule * 100, ...(stock ? { worth: over(first.unpriced_at_price, 1 + rule) } : {}), ...(money ? { profit: over((first.all_gross ?? 0) - (first.priced_gross ?? 0), (1 + rule) / rule) } : {}) } } : {}) } : null,
+    rows: rows.map(({ whole: _, all_worth, unpriced, all_profit, all_gross, priced_gross, at_price, unpriced_at_price, stock: s, days_left, turns, cost, worth, profit, margin, units_till, units_online, gross_till, gross_online, ...r }) => ({ ...r,
+      ...(l.reach.ranking ? { units_till, units_online, gross_till, gross_online } : {}), ...(stock ? { stock: s, days_left, turns } : {}), ...(costs ? { cost, ...(rule ? { rule_cost: cost === null ? over(r.price as number | null, 1 + rule) : null } : {}), ...(stock ? { worth } : {}), ...(money ? { profit, margin } : {}) } : {}) })) }
 }
 
 /** All places together: a warehouse is a row of its own. */

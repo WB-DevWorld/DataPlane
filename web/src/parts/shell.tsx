@@ -1,5 +1,5 @@
 "use client"
-import { ArrowLeftRight, Bookmark, ChartColumn, CircleCheckBig, ClipboardCheck, Database, Globe, HeartPulse, LayoutDashboard, LogOut, type LucideIcon, Menu, Package, Receipt, Search, ShoppingBasket, Store, Trophy, Users, Warehouse, X } from "lucide-react"
+import { ArrowLeftRight, Bookmark, ChartColumn, CircleCheckBig, ClipboardCheck, Database, Globe, HeartPulse, LayoutDashboard, LogOut, type LucideIcon, Megaphone, Menu, Package, Receipt, Search, ShoppingBasket, Store, Trophy, Users, Warehouse, X } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react"
@@ -25,6 +25,7 @@ export const SCREENS: Screen[] = [
   { href: "/stock", name: "Stock and buying", icon: Warehouse, needs: "stock.see", group: "Products", filters: "products" },
   { href: "/together", name: "Bought together", icon: ShoppingBasket, needs: "sales.units", group: "Products", filters: "products" },
   { href: "/search", name: "Google and visits", icon: Search, needs: "search.see", group: "Marketing", filters: "dates" },
+  { href: "/ads", name: "Adverts", icon: Megaphone, needs: "search.see", group: "Marketing", filters: "dates" },
   { href: "/todo", name: "To do", icon: CircleCheckBig, needs: "products.see", group: "Marketing", filters: "products" },
   { href: "/sources", name: "Data sources", icon: Database, needs: "sources.see", group: "Administration" },
   { href: "/quality", name: "Data quality", icon: ClipboardCheck, needs: "sources.see", group: "Administration" },

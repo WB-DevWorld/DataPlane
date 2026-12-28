@@ -62,6 +62,13 @@ export const RECORDS = {
     product: text("Product number", ["product_id", "id"], true), place: whole("Place in the ranking", ["rank", "position"], true), part: text("Group", ["group", "classification"]), confidence: text("How sure: high, medium or low"),
     score: num("Overall score"), sales_score: num("Sales score"), commercial_score: num("Commercial score"), search_score: num("Search score", ["seo_score"]), growth_score: num("Growth score", ["seo_growth_score"]), search_part: text("Group by search alone", ["search_group"]),
     why_part: text("Reason for the group", ["group_why"]), why_sales: text("Reasons from sales"), why_search: text("Reasons from search. No sales in it: marketing staff see it"), action: text("What to do for search", ["recommended_action"]), shop_action: text("What to do in the shop") } },
+  ads: { name: "Adverts", key: ["platform", "account", "campaign", "day"], fields: {
+    platform: text("Google Ads, Meta Ads…", ["ad_platform"], true), account: text("The number of the account there", ["account_id", "customer_id", "account name"], true), campaign: text("The campaign's number, or its name if it has none", ["campaign_id"], true), day: date("The day", ["date", "date_start"], true),
+    name: text("The campaign's name", ["campaign_name"]), clicks: whole("Clicks"), impressions: whole("Times shown", ["impr"]), conversions: num("Purchases or other goals, as the platform counts them", ["purchases", "conv"]),
+    currency: text("Currency of the cost and the value", ["currency_code", "account_currency"]), cost: num("What it cost", ["spend", "amount spent"]), conversion_value: num("What the platform says these purchases were worth. Never added to sales", ["conv value", "purchase value"]) } },
+  listings: { name: "Products on Google and other platforms", key: ["platform", "number"], fields: {
+    platform: text("Google Merchant Center…", [], true), number: text("Our product number or SKU, as the platform has it", ["offer_id", "product_id", "item id", "id", "sku"], true), name: text("Name there", ["title"]),
+    state: text("approved, limited, refused or pending", ["status"], true), reasons: { type: "list", about: "Why it is limited or refused", also: ["issues", "reason"] }, at: time("When this was so", ["date"]) } },
 } as const satisfies Record<string, { name: string; key: readonly string[]; fields: Fields }>
 export type RecordKind = keyof typeof RECORDS
 export const isRecord = (x: string): x is RecordKind => Object.hasOwn(RECORDS, x)
@@ -89,7 +96,7 @@ export function readValue(field: Field, given: unknown, reading: Pick<Reading, "
   const x = String(given).trim()
   if (field.type === "text") return x === "" ? null : x.slice(0, 4000)
   if (EMPTY.has(x.toLowerCase())) return null
-  if (field.type === "list") return x.split(/\s*(?<!\\)[|,]\s*/).map((s) => s.replace(/\\([|,])/g, "$1").trim()).filter(Boolean)
+  if (field.type === "list") return x.split(/(?<!\\)[|,]/).map((s) => s.replace(/\\([|,])/g, "$1").trim()).filter(Boolean)
   if (field.type === "yesno") { if (/^(1|yes|true|y)$/i.test(x)) return true; if (/^(0|no|false|n)$/i.test(x)) return false; throw new Error("is neither yes nor no") }
   if (field.type === "number" || field.type === "whole") {
     const n = Number(x.replace(/%$/, "").replace(/^(GH[S₵]|US\$|[$€£₵])\s*/i, "").replace(/,(?=\d{3}(\D|$))/g, ""))
@@ -116,7 +123,7 @@ function readTime(x: string, type: string, dates: Reading["dates"]) {
 }
 
 /** Fields that get a value here when the file has none. */
-const FILLED: Partial<Record<RecordKind, string[]>> = { products: ["currency"], stock: ["place", "at"], costs: ["since", "currency"], orders: ["channel", "currency"], refunds: ["currency"], measures: ["about", "kind"],
+const FILLED: Partial<Record<RecordKind, string[]>> = { products: ["currency"], stock: ["place", "at"], costs: ["since", "currency"], orders: ["channel", "currency"], refunds: ["currency"], ads: ["currency"], listings: ["at"], measures: ["about", "kind"],
   visits: ["country", "device", "came_from"], search_pages: ["first_day", "last_day"], search_words: ["first_day", "last_day"], search_totals: ["first_day", "last_day", "part", "value"] }
 
 /** Checks a batch: what can be stored, and what is refused and why. Nothing is dropped in silence. */
@@ -135,11 +142,15 @@ export function check(record: RecordKind, given: Given[], reading: Reading): { c
   }
   // A list of prices says nothing about categories, so what a file has no column for stays as it was.
   const there = new Set(given.flatMap((g) => Object.keys(g.row)))
-  return { clean, refused, absent: new Set(fields.map(([n]) => n).filter((n) => !there.has(n) && !FILLED[record]?.includes(n))) }
+  const absent = new Set(fields.map(([n]) => n).filter((n) => !there.has(n) && !FILLED[record]?.includes(n)))
+  // Clicks alone say nothing about the currency of a cost that came before.
+  if (record === "ads" && absent.has("cost") && absent.has("conversion_value")) absent.add("currency")
+  return { clean, refused, absent }
 }
 /** An email or a phone number. */
 const PRIVATE = /@|^\+?\d[\d ]{8,}$/
 const ONLINE = new Set(["online", "web", "website", "checkout", "store-api"]), TILL = new Set(["till", "pos", "physical", "shop", "vitepos"])
+const STATES: Record<string, string> = { eligible: "approved", eligible_limited: "limited", disapproved: "refused", not_approved: "refused", not_eligible_or_disapproved: "refused", under_review: "pending" }
 function finish(record: RecordKind, row: Clean["row"], reading: Reading): string[] {
   if (record === "orders") {
     const said = String(row.channel ?? "").toLowerCase()
@@ -158,6 +169,13 @@ function finish(record: RecordKind, row: Clean["row"], reading: Reading): string
   if (record === "costs") { row.since ??= reading.first_day ?? new Date().toISOString().slice(0, 10); if ((row.cost as number) <= 0) return ["cost must be above zero"] }
   if (record === "stock") { row.place ??= "shop"; row.at ??= reading.first_day ?? new Date().toISOString(); if (/^(1|yes|instock|in stock)$/i.test(String(row.state))) row.state = "in"; else if (/^(0|no|outofstock|out of stock)$/i.test(String(row.state))) row.state = "out" }
   if (record === "measures") { row.about ??= ""; row.kind ??= "money"; if (!["business", "money", "system", "security"].includes(String(row.kind))) return ["kind must be business, money, system or security"] }
+  // Where nothing was paid or claimed, there is no currency either.
+  if (record === "ads") row.currency = row.cost === null && row.conversion_value === null ? null : String(row.currency ?? reading.currency).toUpperCase()
+  if (record === "listings") {
+    const said = String(row.state).toLowerCase().replace(/[\s-]+/g, "_")
+    row.state = STATES[said] ?? said; row.at ??= new Date().toISOString()
+    if (!["approved", "limited", "refused", "pending"].includes(row.state)) return ["state must be approved, limited, refused or pending"]
+  }
   if (record === "visits") for (const f of ["country", "device", "came_from"]) row[f] ??= ""
   if (record.startsWith("search_")) {
     const span = reading.span ?? "day"

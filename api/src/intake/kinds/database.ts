@@ -119,7 +119,7 @@ export const database: Connector = {
     { name: "password", label: "Password", type: "secret", needed: true },
     { name: "tls", label: "Protected connection (TLS)", type: "choice", needed: true, leads: true, usual: "yes", choices: [{ value: "yes", label: "Yes" }, { value: "no", label: "No. Warning: others on the way can read the password and the data" }], help: "Choose No only for a database inside our own network." },
     { name: "ca", label: "CA certificate, if the provider gives one", type: "long text", leads: true, help: "The text from -----BEGIN CERTIFICATE----- to the end. It is no secret." },
-    { name: "query", label: "The question (one SELECT statement)", type: "long text", needed: true, help: "Name the columns you need, and give them our names if you can: select id as number, created as placed_at from sales. All of it is fetched each time." },
+    { name: "query", label: "The question (one SELECT statement)", type: "long text", needed: true, leads: true, help: "Name the columns you need, and give them our names if you can: select id as number, created as placed_at from sales. All of it is fetched each time." },
     COLUMNS,
   ],
   offers: offersOf("As new as the database when it is asked"),

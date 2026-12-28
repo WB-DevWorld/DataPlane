@@ -39,3 +39,17 @@ export function wayTo<T extends string | number>(id: T, all: Map<T, { name: stri
   for (let at: T | null = id; at !== null && all.has(at) && !seen.has(at); at = all.get(at)!.above) { seen.add(at); way.unshift(plainName(all.get(at)!.name)) }
   return way.join(" > ")
 }
+
+/** The way through days that adverts share: from the oldest day a platform still has to yesterday, `step` days at a time, and the last `again` days each time anew, because platforms go on correcting them. */
+export function* adDays(work: Work, cursor: unknown, { months, step, again }: { months: number; step: number; again: number }): Generator<{ first: string; last: string; days: string[]; cursor: { next: string } }> {
+  const yesterday = addDays(dayOf(work.now()), -1), oldest = new Date(work.now()); oldest.setUTCMonth(oldest.getUTCMonth() - months)
+  // After a long pause the place to go on from can be older than what the platform still gives.
+  let first = (cursor as { next?: string } | null)?.next ?? ""
+  if (first < dayOf(oldest)) first = dayOf(oldest)
+  while (first <= yesterday) {
+    const end = addDays(first, step - 1), last = end < yesterday ? end : yesterday, days: string[] = []
+    for (let d = first; d <= last; d = addDays(d, 1)) days.push(d)
+    yield { first, last, days, cursor: { next: last === yesterday ? addDays(yesterday, 1 - again) : addDays(last, 1) } }
+    first = addDays(last, 1)
+  }
+}

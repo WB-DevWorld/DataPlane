@@ -58,10 +58,10 @@ it("reaches no address inside our own network", async () => {
   const go = network(async () => new Response("inside"))
   for (const a of ["http://shop.example/", "https://127.0.0.1/", "https://[::1]/", "https://169.254.169.254/latest", "https://localhost/", "file:///etc/passwd", "https://u:p@shop.example/"]) await expect(go(a), a).rejects.toThrow()
 })
-it("asks for the key again when the way to a database changes, but not for another question", async () => {
+it("asks for the key again when the way to a database or the question to it changes, but not for a new name", async () => {
   const settings = { engine: "postgresql", host: "db.example", database: "shop", user: "reader", tls: "yes", query: "select 1 as number" }, { json: { id } } = await s.send("super-admin", "/sources", { kind: "database", name: "Old till", shop: "till", settings, secrets: { password: "p-VERYSECRET" } })
-  for (const more of [{ host: "evil.example" }, { port: "5433" }, { tls: "no" }]) expect((await s.send("super-admin", `/sources/${id}`, { settings: { ...settings, ...more } }, "PATCH")).status).toBe(400)
-  expect((await s.send("super-admin", `/sources/${id}`, { settings: { ...settings, query: "select 2 as number" } }, "PATCH")).status).toBe(200)
+  for (const more of [{ host: "evil.example" }, { port: "5433" }, { tls: "no" }, { query: "select total as name from orders" }]) expect((await s.send("super-admin", `/sources/${id}`, { settings: { ...settings, ...more } }, "PATCH")).status).toBe(400)
+  expect((await s.send("super-admin", `/sources/${id}`, { name: "Older till", settings }, "PATCH")).status).toBe(200)
 })
 it("takes out visits that Google later counts elsewhere, and leaves other days and websites alone", async () => {
   const { json: { id } } = await s.send("super-admin", "/sources", { kind: "analytics", name: "Analytics", settings: { property: "123456789" }, secrets: { key: "{}" } }), { kindOf } = await import("../src/intake/kinds/index.js"), kind = kindOf("analytics")!, pull = kind.pull
