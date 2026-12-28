@@ -18,7 +18,7 @@ const WHO: Record<string, Role[] | "everybody"> = {
   "GET /quality": LOOK, "GET /sources": LOOK, "GET /sources/kinds": LOOK, "GET /sources/runs": LOOK,
   "GET /sources/runs/:id/refused": KEEP, "GET /sources/:id": KEEP, "POST /sources": KEEP, "PATCH /sources/:id": KEEP, "POST /sources/:id/disconnect": KEEP, "POST /sources/:id/webhook": KEEP, "DELETE /sources/:id/webhook": KEEP,
   "POST /sources/:id/test": KEEP, "PATCH /sources/:id/:set": KEEP, "POST /sources/:id/:set/fetch": KEEP,
-  "GET /uploads/records": KEEP, "POST /uploads": KEEP, "GET /uploads/:id/columns": KEEP, "POST /uploads/:id/check": KEEP, "POST /uploads/:id/store": KEEP,
+  "GET /uploads/records": KEEP, "POST /uploads": KEEP, "POST /uploads/package": KEEP, "GET /uploads/:id/columns": KEEP, "POST /uploads/:id/check": KEEP, "POST /uploads/:id/store": KEEP,
 }
 const TABLES: Record<string, Role[]> = { products: ALL, orders: ORDERS, "search-pages": ALL, "search-words": ALL, together: UNITS, ranking: ALL, ads: ALL, listings: ALL }
 /** What must stand nowhere in any answer to this role. */
