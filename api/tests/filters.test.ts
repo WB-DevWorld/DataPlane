@@ -135,14 +135,26 @@ describe("cost, stock and both channels", () => {
     const all = { worth: 196, unpriced: 4, profit: 118, pricedGross: 460, gross: 570 }   // unpriced: rope, pan, cable, fuse
     for (const page of ["", "size=1", "size=1&page=3", "size=1&sort=worth"]) expect([page, (await get(`/tables/products?${MARCH}&${page}`)).sums]).toEqual([page, all])
     expect((await get(`/tables/products?${MARCH}&category=Kitchen`)).sums).toEqual({ worth: null, unpriced: 1, profit: null, pricedGross: null, gross: 80 })
-    // The pan: 7 in stock at 80, one sold for 80. A quarter on top of the cost makes its cost 64. Without the rule, no guess.
-    process.env.USUAL_MARKUP = "25"
-    try {
-      const { sums, rows } = await get(`/tables/products?${MARCH}&category=Kitchen`)
-      expect(sums).toMatchObject({ worth: null, profit: null, rule: { percent: 25, worth: 448, profit: 16 } }); expect(rows[0]).toMatchObject({ cost: null, rule_cost: 64, worth: null, profit: null })
-      expect((await s.ask("marketing", `/tables/products?${MARCH}`)).text).not.toContain("rule")
-    } finally { delete process.env.USUAL_MARKUP }
     expect((await get(`/tables/products?${MARCH}&channel=online`)).sums).toMatchObject({ profit: 1, pricedGross: 20, gross: 100 })
+  })
+  it("calculates a cost from the price where none is recorded, and tells both apart", async () => {
+    process.env.USUAL_MARKUP = "25"; process.env.NOT_GOODS = "4,6"
+    try {
+      const { sums, rows } = await get(`/tables/products?${MARCH}`)
+      // Pan: price 80, so cost 64; 7 in stock, one sold for 80.
+      expect(of(rows, "PAN")).toMatchObject({ cost: 64, cost_from: "calculated", worth: 448, profit: 16, margin: 0.2 })
+      expect(of(rows, "SOCKET")).toMatchObject({ cost: 9.5, cost_from: "recorded", profit: 6, worth: 76 })
+      // The cable's lengths cost 7 (recorded) and 8 / 1.25 = 6.4. In stock: 10 and 5. All 24 sold were of the first.
+      expect(of(rows, "CABLE")).toMatchObject({ cost: 6.7, cost_from: "both", worth: 102, profit: 72 })
+      // The lamp's 30 can't be the cost of both sizes, 50 and 55. Red: 4 in stock at 40, two sold for 100.
+      expect(of(rows, "LAMP")).toMatchObject({ cost: 42, cost_from: "calculated", worth: 160, profit: 20 })
+      // Rope: 100 in stock at 8, 3 sold for 30. The fuse is named as no goods.
+      expect(of(rows, "ROPE")).toMatchObject({ cost: 8, worth: 800, profit: 6 }); expect(of(rows, "FUSE")).toMatchObject({ cost: null, cost_from: null, worth: null, profit: null })
+      expect(sums).toEqual({ worth: 1586, unpriced: 1, profit: 120, pricedGross: 570, gross: 570, rule: { percent: 25, worth: 146, profit: 78, gross: 360 } })
+      expect((await get(`/tables/products?${MARCH}&show=nocost`)).rows.map((r: { sku: string }) => r.sku)).not.toContain("SOCKET")
+      expect((await get(`/products/${of(rows, "PAN").id}?${MARCH}`)).earned).toEqual({ cost: 64, from: "calculated", percent: 25, profit: 16, margin: 0.2 })
+      for (const role of ["marketing", "sales-analyst"] as const) { const { text } = await s.ask(role, `/tables/products?${MARCH}`); expect(text).not.toMatch(/"(cost|cost_from|rule|worth|profit)":[^n]/); expect((await s.ask(role, `/products/${of(rows, "PAN").id}?${MARCH}`)).json.data.earned).toBeNull() }
+    } finally { delete process.env.USUAL_MARKUP; delete process.env.NOT_GOODS }
   })
   it("sorts and selects", async () => {
     expect(skus(await list("sort=worth")).slice(0, 2)).toEqual(["LAMP", "SOCKET"]); expect(skus(await list("sort=profit")).slice(0, 3)).toEqual(["CABLE", "LAMP", "SOCKET"]); expect(skus(await list("sort=margin")).slice(0, 3)).toEqual(["LAMP", "CABLE", "SOCKET"]); expect(skus(await list("sort=thin")).slice(0, 3)).toEqual(["SOCKET", "CABLE", "LAMP"])

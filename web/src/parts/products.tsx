@@ -5,6 +5,8 @@ import { useMe } from "./shell"
 import type { Column, Row } from "./table"
 
 /** Figures of both channels side by side, and the place in the ranking, are only for people who see both. */
+/** Where a cost price comes from. Recorded ones and those from our pricing rule are never shown as the same. */
+export const COST_FROM: Record<string, string> = { recorded: "recorded", calculated: "calculated", both: "partly recorded" }
 export const BOTH = ["sales.units", "channel.till", "channel.online"] as const, EARNED = ["costs.see", "sales.money"] as const
 export const useAll = (rights: readonly string[]) => { const { rights: mine } = useMe(); return rights.every((r) => mine.includes(r)) }
 
@@ -27,30 +29,30 @@ const COLUMNS: Column[] = [
   { id: "stock", name: "Stock", sort: "stock", number: true, needs: "stock.see", cell: (r) => count(r.stock) },
   { id: "left", name: "Days left", up: "left", sort: "left", number: true, hidden: true, needs: "stock.see", cell: (r) => count(r.days_left) },
   { id: "price", name: "Price", sort: "price", number: true, cell: (r) => money(r.price, r.currency ?? "", true) },
-  { id: "cost", name: "Cost", number: true, hidden: true, needs: "costs.see", cell: (r, c) => money(r.cost, c, true) },
-  { id: "profit", name: "Profit, estimated", sort: "profit", number: true, needs: EARNED, cell: (r, c) => money(r.profit, c) },
-  { id: "margin", name: "Margin, estimated", sort: "margin", up: "thin", number: true, needs: EARNED, cell: (r) => percent(r.margin) },
+  { id: "cost", name: "Cost", number: true, needs: "costs.see", cell: (r, c) => <>{money(r.cost, c, true)}{r.cost_from && <span className="block text-xs text-soft">{COST_FROM[r.cost_from]}</span>}</> },
+  { id: "profit", name: "Gross profit", sort: "profit", number: true, needs: EARNED, cell: (r, c) => money(r.profit, c) },
+  { id: "margin", name: "Margin", sort: "margin", up: "thin", number: true, needs: EARNED, cell: (r) => percent(r.margin) },
   { id: "worth", name: "Money in stock", sort: "worth", number: true, needs: ["costs.see", "stock.see"], cell: (r, c) => money(r.worth, c) },
   { id: "turns", name: "Sells out a year", sort: "turns", number: true, needs: ["sales.units", "stock.see"], cell: (r) => (r.turns === null ? "–" : `${few(r.turns)} times`) },
   { id: "units_till", name: "Units, shop", sort: "till", number: true, needs: BOTH, cell: (r) => count(r.units_till) },
   { id: "units_online", name: "Units, online", sort: "online", number: true, needs: BOTH, cell: (r) => count(r.units_online) },
   { id: "gross_till", name: "Sales, shop", number: true, needs: [...BOTH, "sales.money"], cell: (r, c) => money(r.gross_till, c) },
   { id: "gross_online", name: "Sales, online", number: true, needs: [...BOTH, "sales.money"], cell: (r, c) => money(r.gross_online, c) },
-  { id: "rule_cost", name: "Cost by our rule (guess)", number: true, hidden: true, needs: "costs.see", cell: (r, c) => money(r.rule_cost, c, true) },
   { id: "place", name: "Rank", sort: "place", number: true, needs: BOTH, cell: (r) => count(r.place) },
 ]
 /** The columns of a screen, in its order. */
 export const columns = (ids: string, hidden = ""): Column[] => ids.split(" ").map((id) => ({ ...COLUMNS.find((c) => c.id === id)!, hidden: hidden.split(" ").includes(id) }))
 
-type Sums = { worth?: number | null; unpriced?: number; profit?: number | null; pricedGross?: number | null; gross?: number | null; rule?: { percent: number; worth?: number | null; profit?: number | null } } | null
+type Sums = { worth?: number | null; unpriced?: number; profit?: number | null; pricedGross?: number | null; gross?: number | null; /** What rests on recorded cost prices, if the rest is calculated. */ rule?: { percent: number; worth?: number | null; profit?: number | null; gross?: number | null } } | null
+const Rule = ({ percent: p }: { percent: number }) => <>calculated by our pricing rule: the price is the cost plus {count(p)}%</>
 /** Over all rows of the table and not only this page. Without the right to see them the server leaves them out, and then nothing stands here. */
 export function StockSum({ sums, currency }: { sums: Sums; currency: string }) {
   if (!sums || sums.worth === undefined) return null
-  return <p className="border-b border-line p-3">Money tied up in these products: <b className="font-semibold tabular-nums">{sums.worth === null ? "not known" : money(sums.worth, currency)}</b>. <span className="text-soft">{sums.unpriced ? `${count(sums.unpriced)} of them ${sums.unpriced === 1 ? "is in stock but has" : "are in stock but have"} no full cost price in ${currency}, so what they are worth is missing here.` : "At the newest cost price."}</span>{sums.rule?.worth ? <span className="mt-1 block text-soft">By our pricing rule ({few(sums.rule.percent)}% on top of the cost), those would hold about <b className="font-medium">{money(sums.rule.worth, currency)}</b> more. That is a guess from their prices, not a recorded cost.</span> : null}</p>
+  return <p className="border-b border-line p-3">Money tied up in these products, at cost: <b className="font-semibold tabular-nums">{sums.worth === null ? "not known" : money(sums.worth, currency)}</b>. <span className="text-soft">{sums.rule ? <>{money(sums.rule.worth ?? 0, currency)} of it rests on recorded cost prices, the rest is <Rule percent={sums.rule.percent} />.</> : "At the newest cost price."}{sums.unpriced ? ` ${count(sums.unpriced)} ${sums.unpriced === 1 ? "product has" : "products have"} no cost in ${currency} and ${sums.unpriced === 1 ? "is" : "are"} left out.` : ""}</span></p>
 }
-const ByRule = ({ sums, currency }: { sums: NonNullable<Sums>; currency: string }) => (sums.rule?.profit ? <span className="mt-1 block text-soft">By our pricing rule ({few(sums.rule.percent)}% on top of the cost), the products without a cost price would bring about <b className="font-medium">{money(sums.rule.profit, currency)}</b>. That is a guess and not a proven profit.</span> : null)
 export function ProfitSum({ sums, currency }: { sums: Sums; currency: string }) {
   if (!sums || sums.profit === undefined) return null
-  if (sums.profit === null) return <p className="border-b border-line p-3 text-soft">{sums.gross ? "No profit can be estimated: none of the products that sold here has a cost price." : "Nothing here was sold in this time, so there is no profit to estimate."}<ByRule sums={sums} currency={currency} /></p>
-  return <p className="border-b border-line p-3">Estimated profit: <b className="font-semibold tabular-nums">{money(sums.profit, currency)}</b>. <span className="text-soft">An estimate: sales before refunds, minus the units at their newest cost price. {sums.gross ? `It rests on ${percent((sums.pricedGross ?? 0) / sums.gross)} of these sales. ${(sums.pricedGross ?? 0) < sums.gross ? "The other products have no cost price." : ""}` : ""}</span><ByRule sums={sums} currency={currency} /></p>
+  if (sums.profit === null) return <p className="border-b border-line p-3 text-soft">{sums.gross ? "No profit is known: none of the products that sold here has a cost price." : "Nothing here was sold in this time, so there is no profit."}</p>
+  const share = sums.gross ? (sums.pricedGross ?? 0) / sums.gross : 1
+  return <p className="border-b border-line p-3">Gross profit: <b className="font-semibold tabular-nums">{money(sums.profit, currency)}</b>{sums.pricedGross ? `, ${percent(sums.profit / sums.pricedGross)} of sales` : ""}. <span className="text-soft">Sales before refunds minus the cost of the goods, before other expenses.{sums.rule ? <> {money(sums.rule.profit ?? 0, currency)} of it rests on recorded cost prices, for {percent(sums.gross ? (sums.rule.gross ?? 0) / sums.gross : 0)} of these sales. The rest is <Rule percent={sums.rule.percent} />.</> : ""}{share < 0.9995 ? ` ${percent(1 - share)} of these sales have no cost and are left out.` : ""}</span></p>
 }

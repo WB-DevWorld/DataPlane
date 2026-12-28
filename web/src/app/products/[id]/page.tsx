@@ -5,7 +5,7 @@ import { pieceDays } from "@/lib/look"
 import { count, day, few, money, percent, piece } from "@/lib/words"
 import { Card, Empty, Go, Head, Mark, Ready, Tile, Tiles } from "@/parts/basic"
 import { Columns } from "@/parts/charts"
-import { StockMark } from "@/parts/products"
+import { COST_FROM, StockMark } from "@/parts/products"
 import { SERIES, useAsked, useDays } from "@/parts/sales"
 import { useMay } from "@/parts/shell"
 
@@ -28,6 +28,7 @@ export default function Product() {
           {p.pages && <Card title="On Google" about={p.pages.set?.words}>{p.pages.rows.length ? <Small head={["Page", "Clicks", "Shown", "Clicked", "Place"]} rows={p.pages.rows.map((x: P) => [<span key="a" className="break-all">{x.path}{!x.sure && <span className="block text-xs text-soft">An earlier address, matched by us</span>}</span>, count(x.clicks), count(x.impressions), percent(x.rate), few(x.position)])} /> : <Empty>Google doesn&apos;t list this page for these dates. Google leaves out pages with few clicks.</Empty>}</Card>}
           {p.choices.length > 0 && <Card title="Sizes and colours" className="xl:col-span-2"><div className="max-h-96 overflow-auto"><Small head={["Choice", "SKU", "In the shop", ...(may.stock ? ["Stock"] : []), ...(s ? ["Units"] : []), ...(may.money && s ? ["Sales"] : []), "Price"]} left={3} rows={p.choices.map((x: P) => [x.name, x.sku ?? "–", <StockMark key="s" state={x.stock_state} />, ...(may.stock ? [count(x.stock)] : []), ...(s ? [count(x.units)] : []), ...(may.money && s ? [m(x.gross)] : []), money(x.price, p.currency ?? "", true)])} /></div></Card>}
           {p.together.length > 0 && <Card title="Often in the same basket" about="In this time, at least 5 orders together. It doesn't prove that one sells the other."><Small head={["With", "Orders together", "Of this product's orders"]} rows={p.together.map((x: P) => [<Go key="n" href={`/products/${x.b}`}>{x.b_name}</Go>, count(x.orders), percent(x.share_of_a, 0)])} /></Card>}
+          {p.earned?.cost != null && <Card title="Cost and profit"><Small head={["What", "Amount"]} rows={[[`Cost, ${COST_FROM[p.earned.from]}${p.choices.length ? ", average of its choices" : ""}`, money(p.earned.cost, c, true)], ...(p.earned.profit === null ? [] : [["Gross profit in this time", money(p.earned.profit, c)], ["Margin", percent(p.earned.margin)]])]} />{p.earned.from !== "recorded" && <p className="mt-2 text-xs text-soft">Calculated by our pricing rule: the price is the cost plus {count(p.earned.percent)}%.</p>}</Card>}
           {p.costs?.length > 0 && <Card title="Cost prices"><Small head={["Since", "Supplier", "Cost"]} left={2} rows={p.costs.map((x: P) => [day(x.since), x.supplier ?? "–", money(x.cost, x.currency, true)])} /></Card>}
         </div>
         {may.orders && s && <p><Go href={`/orders?product=${p.id}&category=&brand=&supplier=`}>Orders with this product</Go></p>}
