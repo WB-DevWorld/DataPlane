@@ -1,0 +1,108 @@
+# Made by deploy/for-dokploy.mjs. Don't change it here.
+x-logs: &logs { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+services:
+  db:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    environment: { POSTGRES_PASSWORD: "${DB_ADMIN_PASSWORD:?missing}", APP_PASSWORD: "${DB_PASSWORD:?missing}" }
+    volumes: ["db:/var/lib/postgresql"]
+    configs: [{ source: login, target: /docker-entrypoint-initdb.d/login.sh, mode: 0444 }]
+    networks: [inside]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U data -d data -h 127.0.0.1"], interval: 10s, timeout: 5s, retries: 10, start_period: 30s }
+    mem_limit: 1g
+    logging: *logs
+  api:
+    image: ghcr.io/wb-devworld/dataplane-api@sha256:716b5a13168d7870b901c7ba17a9ec58135ffee19a7bbc3eabe9313d83fb2cdf
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://data:${DB_PASSWORD}@db:5432/data
+      ORIGIN: ${ORIGIN:?missing}
+      SECRETS_KEY: ${SECRETS_KEY:?missing}
+      COOKIE_SECRET: ${COOKIE_SECRET:?missing}
+      ACCESSLOBBY_ISSUER: ${ACCESSLOBBY_ISSUER:?missing}
+      ACCESSLOBBY_API: ${ACCESSLOBBY_API:?missing}
+      ACCESSLOBBY_CLIENT_ID: ${ACCESSLOBBY_CLIENT_ID:?missing}
+      ACCESSLOBBY_PRIVATE_KEY: ${ACCESSLOBBY_PRIVATE_KEY:-}
+      FIRST_ADMIN_ID: ${FIRST_ADMIN_ID:-}
+      INNER_HOSTS: ${INNER_HOSTS:-}
+      OWN_NAMES: ${OWN_NAMES:-}
+      USUAL_MARKUP: ${USUAL_MARKUP:-}
+      NOT_GOODS: ${NOT_GOODS:-}
+      WORKER: inside
+      NODE_OPTIONS: --max-old-space-size=1024
+    networks: [inside, out]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+    mem_limit: 1536m
+    logging: *logs
+  web:
+    image: ghcr.io/wb-devworld/dataplane-web@sha256:800a02ea2c320e486f27ef884fad18abefd2cf18329c27ec28681ac670b563a6
+    restart: unless-stopped
+    depends_on: { api: { condition: service_healthy } }
+    environment: { API_URL: "http://api:4100" }
+    networks: [inside, out]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    logging: *logs
+  # The copies lie on the same server. Bring them to another place too: see docs/HOSTING.md.
+  backup:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment: { PGPASSWORD: "${DB_ADMIN_PASSWORD}", KEEP_DAYS: "${KEEP_DAYS:-14}" }
+    volumes: ["backups:/backups"]
+    configs: [{ source: backup, target: /backup.sh, mode: 0444 }]
+    entrypoint: ["bash", "/backup.sh"]
+    networks: [inside]
+    # Healthy while the newest copy is less than 25 hours old
+    healthcheck: { test: ["CMD-SHELL", "find /backups -name 'data-*.dump' -mmin -1500 | grep -q ."], interval: 60s, timeout: 5s, retries: 3, start_period: 60s, start_interval: 3s }
+    mem_limit: 256m
+    logging: *logs
+volumes: { db: {}, backups: {} }
+networks:
+  inside: { internal: true, ipam: { config: [{ subnet: "${INSIDE_RANGE:-10.213.51.0/28}" }] } }
+  out: { ipam: { config: [{ subnet: "${OUT_RANGE:-10.213.52.0/28}" }] } }
+configs:
+  login:
+    content: |
+      #!/bin/sh
+      # Runs once, when the database is made. The application's login is no superuser, so the rules on rows hold for it as well.
+      set -e
+      psql -v ON_ERROR_STOP=1 -U postgres -v pass="$$APP_PASSWORD" <<'SQL'
+      create role data login createrole password :'pass';
+      create database data owner data;
+      SQL
+      psql -v ON_ERROR_STOP=1 -U postgres -d data -c 'create extension if not exists pg_trgm'
+  backup:
+    content: |
+      #!/bin/bash
+      # A copy of the database: "once" makes one now; otherwise one at the start and then every night at 02:30 UTC.
+      # There are KEEP_DAYS places, and each night takes the next one, so the oldest copy makes room for the newest.
+      set -uo pipefail
+      copy() {
+        local place file
+        place=$$(( $$(date -u +%s) / 86400 % KEEP_DAYS ))
+        file=/backups/data-$$place.dump
+        # The old copy in this place stays until the new one is whole and can be read.
+        if pg_dump -h db -U postgres -Fc data > /backups/unfinished.dump && pg_restore -l /backups/unfinished.dump > /dev/null; then
+          mv -f /backups/unfinished.dump "$$file"
+          echo "$$(date -u +%FT%TZ) backup made: $$file, $$(stat -c %s "$$file") bytes"
+        else
+          echo "$$(date -u +%FT%TZ) BACKUP FAILED"
+          return 1
+        fi
+      }
+      if [ "$${1:-}" = once ]; then copy; exit; fi
+      trap 'exit 0' TERM INT
+      copy
+      while true; do
+        now=$$(date -u +%s); next=$$(date -u -d '02:30' +%s)
+        [ "$$next" -gt "$$now" ] || next=$$(date -u -d 'tomorrow 02:30' +%s)
+        sleep $$((next - now)) & wait $$!
+        copy
+      done
