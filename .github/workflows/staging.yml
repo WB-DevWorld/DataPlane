@@ -1,0 +1,67 @@
+name: Release to staging
+# By hand only. Tests this commit, builds both images, tries them out, publishes them and moves the branch deploy-staging,
+# which the staging server follows. That branch only moves forward: going back is running this again with an older commit.
+on:
+  workflow_dispatch:
+    inputs:
+      commit: { description: "The full commit on main", type: string, required: true }
+      open: { description: "Reachable from outside. Not before sign-in has been tested", type: boolean, default: false }
+permissions: { contents: read }
+concurrency: { group: staging, cancel-in-progress: false }
+env:
+  COMMIT: ${{ inputs.commit }}
+  API: ghcr.io/wb-devworld/dataplane-api
+  WEB: ghcr.io/wb-devworld/dataplane-web
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: write, packages: write }
+    services:
+      postgres:
+        image: postgres:18-bookworm
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Only a commit of main
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$COMMIT" origin/main || { echo "Give a full commit of main."; exit 1; }
+          git checkout -q "$COMMIT"
+      - name: Test
+        run: |
+          corepack enable && pnpm install --frozen-lockfile
+          pnpm typecheck && pnpm test
+      - name: Build
+        run: |
+          docker build -q --target api --build-arg "RELEASE=$COMMIT" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$API:$COMMIT" .
+          docker build -q --target web --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$WEB:$COMMIT" .
+      - name: Try the images out, on an empty database
+        env: { API_IMAGE: "${{ env.API }}:${{ inputs.commit }}", WEB_IMAGE: "${{ env.WEB }}:${{ inputs.commit }}" }
+        run: |
+          export ORIGIN=https://data.example.com ACCESSLOBBY_ISSUER=https://sign-in.example.com ACCESSLOBBY_API=https://sign-in.example.com ACCESSLOBBY_CLIENT_ID=example
+          export DB_ADMIN_PASSWORD=$(openssl rand -hex 32) DB_PASSWORD=$(openssl rand -hex 32) COOKIE_SECRET=$(openssl rand -hex 32) SECRETS_KEY=$(openssl rand -base64 32)
+          docker compose up -d --no-build --wait --wait-timeout 180 || { docker compose logs --tail 60; exit 1; }
+          curl -fsS http://127.0.0.1:3000/healthz | tee /dev/stderr | grep -q "$COMMIT"
+          docker compose logs backup | grep "backup made"
+          docker compose down -v
+      - name: Publish
+        id: images
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push -q "$API:$COMMIT" && docker push -q "$WEB:$COMMIT"
+          echo "api=$(docker image inspect --format '{{index .RepoDigests 0}}' "$API:$COMMIT")" >> "$GITHUB_OUTPUT"
+          echo "web=$(docker image inspect --format '{{index .RepoDigests 0}}' "$WEB:$COMMIT")" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+      - name: Move the branch that the server follows
+        run: |
+          file=$(node deploy/for-dokploy.mjs "${{ steps.images.outputs.api }}" "${{ steps.images.outputs.web }}" ${{ inputs.open && 'open' || '' }} | git hash-object -w --stdin)
+          tree=$(printf '100644 blob %s\tcompose.yml\n' "$file" | git mktree)
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          before=$(git ls-remote origin refs/heads/deploy-staging | cut -f1)
+          [ -z "$before" ] || git fetch -q origin "$before"
+          git push -q origin "$(git commit-tree "$tree" ${before:+-p "$before"} -m "Release $COMMIT"):refs/heads/deploy-staging"

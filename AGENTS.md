@@ -5,4 +5,4 @@
 3. A new column with sales in it goes to the role `data_money` only (or `data_units` for units), in a new migration.
 4. Never change a migration that has run on a server. Write the next one.
 5. A new kind of source: [docs/CONNECTORS.md](docs/CONNECTORS.md).
-6. No GitHub Actions without the owner's yes.
+6. GitHub Actions: only `staging.yml`, started by hand. Nothing that runs by itself, because the account's queue is shared.

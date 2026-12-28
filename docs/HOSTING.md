@@ -47,6 +47,15 @@ Then check, in this order:
 After that fill the database ([FIRST-FILLING.md](FIRST-FILLING.md)), compare the totals with the shop's own reports, and
 only then invite others.
 
+## Staging, on a server with Dokploy
+
+The workflow "Release to staging" is started by hand with a commit of `main`. It tests, builds and publishes both images, and
+writes one file, `compose.yml`, to the branch `deploy-staging` (made by `deploy/for-dokploy.mjs`). In Dokploy that is one
+Compose service: this repository, that branch, `./compose.yml`, the settings of `.env.example` in its Environment tab.
+
+- It has no public address until the workflow is run with `open`; then `HOST_NAME` (the name alone, without `https://`) is needed too.
+- Its two networks have fixed ranges. Others on that server must leave them free; `INSIDE_RANGE` and `OUT_RANGE` change them.
+
 ## A new version, and going back
 
 `docker compose run --rm backup once`, then start the new version as above. The database is brought up to date before the
