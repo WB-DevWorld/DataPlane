@@ -82,8 +82,9 @@ describe("the way out", () => {
   it("connects to the address that was checked", async () => {
     let came = 0
     const server = createServer((c) => { came++; c.destroy() }); await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+    // Out there nobody may answer for a minute. A connection to this computer would be here at once.
     said.address = "8.8.8.8"
-    try { await network(fetch, async () => {})(`https://localhost:${(server.address() as AddressInfo).port}/`).catch(() => {}) } finally { said.address = null; server.close() }
+    try { await Promise.race([network(fetch, async () => {})(`https://localhost:${(server.address() as AddressInfo).port}/`).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]) } finally { said.address = null; server.close() }
     expect(came).toBe(0)
   }, 30_000)
 })

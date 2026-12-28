@@ -27,7 +27,7 @@ Write real server addresses in neither this repository nor its pull requests.
 
 ```sh
 docker compose up -d --build     # or without --build, when API_IMAGE and WEB_IMAGE name finished images
-docker compose ps                # all four run; api and web say "healthy"
+docker compose ps                # all four run and say "healthy"
 ```
 
 The server's own proxy ends TLS and hands the address on to `WEB_LISTEN`. If the proxy is a container itself (Traefik in
@@ -89,5 +89,5 @@ ever restored is a hope.
 ## Watching
 
 - `ORIGIN/healthz` from outside, every few minutes. It answers with a fault when the database is gone.
-- The word `BACKUP FAILED` in the logs of `backup`.
+- The word `BACKUP FAILED` in the logs of `backup`. The container turns "unhealthy" when the newest copy is older than 25 hours.
 - "Data sources" in the dashboard shows what is late or failed.
