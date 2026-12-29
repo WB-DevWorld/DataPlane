@@ -10,6 +10,8 @@ import { type Change, type Loaded, Sheet } from "./sheet"
  */
 export type Saving = "saved" | "saving" | "offline" | "out" | "elsewhere" | "refused"
 const PAUSE = 700
+/** Not refused, only not now: no connection, a fault at the server, or its turn hasn't come. */
+const later = (status: number) => status === 0 || status === 429 || status >= 500
 const number = () => crypto.randomUUID()
 export function useList(id: number, person: string) {
   const [sheet, set] = useState<Sheet | null>(null), [name, setName] = useState(""), [fault, fail] = useState<Fault | null>(null), [saving, say] = useState<Saving>("saved"), [why, because] = useState(""), [lost, lose] = useState(false)
@@ -19,7 +21,7 @@ export function useList(id: number, person: string) {
     try {
       const kept = localStorage.getItem(place)
       if (kept) {
-        for (const c of JSON.parse(kept) as Change[]) await send(`/workbench/lists/${id}/save`, c).catch((e: Fault) => { if (e.status === 401 || e.status === 0 || e.status >= 500) throw e; lose(true) })
+        for (const c of JSON.parse(kept) as Change[]) await send(`/workbench/lists/${id}/save`, c).catch((e: Fault) => { if (e.status === 401 || later(e.status)) throw e; lose(true) })
         localStorage.removeItem(place)
       }
       const l = await call<Loaded>(`/workbench/lists/${id}`)
@@ -37,8 +39,8 @@ export function useList(id: number, person: string) {
         stuck.current = false; say("saved")
       } catch (e) {
         const { status, message } = e as Fault; stuck.current = true; because(message)
-        say(status === 401 ? "out" : status === 409 ? "elsewhere" : status === 0 || status >= 500 ? "offline" : "refused")
-        if (status === 0 || status >= 500) timer.current = setTimeout(() => void save(), 5000)
+        say(status === 401 ? "out" : status === 409 ? "elsewhere" : later(status) ? "offline" : "refused")
+        if (later(status)) timer.current = setTimeout(() => void save(), 5000)
       }
     })().finally(() => { running.current = null })
   }, [id])

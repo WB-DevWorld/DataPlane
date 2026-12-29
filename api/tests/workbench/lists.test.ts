@@ -19,6 +19,15 @@ async function tools(name = "Tools") {
 }
 const change = async (l: { id: number; revision: number }, c: object) => { const a = await post(`/lists/${l.id}/save`, { save: next(), revision: l.revision, ...c }); if (a.status === 201) l.revision = a.json.revision; return a }
 
+it("saves large changes one at a time, and small ones always", async () => {
+  const [one, two] = [await tools("One"), await tools("Two")], [a, b] = one.ids, large = { fresh: Array.from({ length: 80 }, (_, i) => ({ id: two.next + i, source: null, cells: { c2: "x".repeat(30_000) } })), order: { at: 4, gone: 0, put: Array.from({ length: 80 }, (_, i) => two.next + i) } }
+  // A large change that is still on its way.
+  let end!: () => void; const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(`{"save":"${next()}","revision":${one.revision},${" ".repeat(2_100_000)}`)); end = () => { c.enqueue(new TextEncoder().encode(`"cells":[[${b},{"c2":"Late"}]]}`)); c.close() } } })
+  const first = w.as(me, `/workbench/lists/${one.id}/save`, { method: "POST", body, duplex: "half", headers: { origin: ORIGIN, "content-type": "application/json" } } as RequestInit); await new Promise((r) => setTimeout(r, 300))
+  expect((await change(two, large)).status).toBe(429); expect((await change(two, { cells: [[a, { c2: "Small" }]] })).status).toBe(201)
+  end(); expect((await first).status).toBe(201); expect((await change(two, large)).status).toBe(201); expect((await get(`/lists/${two.id}`)).ids).toHaveLength(84)
+})
+
 describe("files", () => {
   it("joins several worksheets into one list, column by column of the same name, and says where each row came from", async () => {
     const book = await writeExcel([{ data: [["Stock of March"], ["Code", "Name", "Price"], ["A1", "Drill", 10.5], ["A2", "Saw", 20]] as never, sheet: "First" }, { data: [["name", "CODE", "Colour"], ["Hammer", "A3", "Red"], [null, null, null], ["Drill", "A1", null]] as never, sheet: "Second" }]).toBuffer(), f = await file("two.xlsx", book)
