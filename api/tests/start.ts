@@ -17,7 +17,7 @@ export async function start() {
   const url = new URL(`${SERVER}/${name}`); url.username = name; url.password = "test-only"
   try {
     // These roles belong to the whole Postgres server, so a second test finds them made by the first.
-    for (const { rolname } of (await root.query<{ rolname: string }>("select rolname from pg_roles where rolname = any($1)", [["data_open", "data_units", "data_money"]])).rows) await root.query(`grant ${rolname} to ${name} with admin option`)
+    for (const { rolname } of (await root.query<{ rolname: string }>("select rolname from pg_roles where rolname = any($1)", [["data_open", "data_units", "data_money", "data_bench"]])).rows) await root.query(`grant ${rolname} to ${name} with admin option`)
     await (await import("../src/base/migrate.js")).migrate(url.href, () => {})
   } finally { await root.query("select pg_advisory_unlock(7403302)") }
   Object.assign(process.env, { DATABASE_URL: url.href, PRACTICE_SIGN_IN: "on-my-own-computer", ORIGIN, SECRETS_KEY: Buffer.alloc(32, 7).toString("base64") })

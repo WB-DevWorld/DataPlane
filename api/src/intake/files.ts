@@ -1,5 +1,5 @@
 import { parse } from "csv-parse/sync"
-import { readSheet } from "read-excel-file/node"
+import readSheets, { readSheet } from "read-excel-file/node"
 import { gunzipSync, gzipSync, inflateRawSync } from "node:zlib"
 import { Trouble } from "./connector.js"
 import type { Given, Row } from "./records.js"
@@ -16,13 +16,26 @@ export async function readTable(name: string, bytes: Buffer): Promise<Table> {
   }
   const text = decode(bytes), start = text.trimStart()[0]
   if (/\.json$/i.test(name) || start === "[" || start === "{") return fromJson(text)
+  const rows = lines(text)
+  return table(rows.map((r) => r.record), rows.map((r) => r.info.lines))
+}
+function lines(text: string) {
   const first = text.slice(0, text.indexOf("\n") < 0 ? undefined : text.indexOf("\n"))
   const delimiter = [",", ";", "\t"].map((d) => [d, first.split(d).length] as const).sort((a, b) => b[1] - a[1])[0]![0]
-  let rows: { record: string[]; info: { lines: number } }[]
-  try { rows = parse(text, { delimiter, info: true, relax_column_count: true, skip_empty_lines: true, max_record_size: 5_000_000 }) as never }
+  try { return parse(text, { delimiter, info: true, relax_column_count: true, skip_empty_lines: true, max_record_size: 5_000_000 }) as unknown as { record: string[]; info: { lines: number } }[] }
   // The reader's own words quote the cell, which may be a total.
   catch (error) { const at = (error as { lines?: number }).lines; throw new Trouble(`This file can't be read as a table${at ? `: line ${at} has a quotation mark in the wrong place or is far too long` : ""}.`) }
-  return table(rows.map((r) => r.record), rows.map((r) => r.info.lines))
+}
+/** Every worksheet of a file with its rows just as they stand, the names of the columns among them. A CSV or JSON file has one. */
+export async function readBook(name: string, bytes: Buffer): Promise<{ name: string; rows: unknown[][] }[]> {
+  if (/\.xlsx$/i.test(name) || bytes.subarray(0, 4).equals(Buffer.from("PK\u0003\u0004"))) {
+    fitsUnpacked(bytes)
+    const sheets = await readSheets(bytes).catch(() => { throw new Trouble("This Excel file can't be read. Save it again as .xlsx or CSV.") })
+    return sheets.map((s) => ({ name: s.sheet, rows: s.data }))
+  }
+  const text = decode(bytes), start = text.trimStart()[0], whole = name.replace(/\.\w+$/, "")
+  if (/\.json$/i.test(name) || start === "[" || start === "{") { const { columns, rows } = fromJson(text); return [{ name: whole, rows: [columns, ...rows.map(({ row }) => columns.map((c) => (row as Record<string, unknown>)[c] ?? null))] }] }
+  return [{ name: whole, rows: lines(text).map((r) => r.record) }]
 }
 function decode(bytes: Buffer) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString("utf16le")

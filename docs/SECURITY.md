@@ -43,6 +43,20 @@ for people who may see those anyway, and only for their channel. The page names 
 
 Downloads go the same way as the screens and are written in the log of actions, like changes to people and sources.
 
+## The Data Workbench
+
+The Data Workbench ([guide](WORKBENCH.md)) is for lists of one's own: copies that people cut, sort and change. The right is
+`workbench.use`; every role that may download has it. Taking a list out as a file needs `download` too.
+
+- **Data comes in and never goes back.** The lists live in a schema of their own (`bench`). The server works there as the database role
+  `data_bench`, which has no right in any other schema, neither to write nor to read. The logins that read the business data have no
+  right in `bench`. Tests try both ways and must be refused (`api/tests/workbench/wall.test.ts`).
+- **What comes in is what the person sees anyway.** Copies are read the same way as the screens, with the person's rights and channels.
+- **A list belongs to one person.** The database shows its rows to nobody else, whatever their role on the screens.
+- **A list remembers which rights its data needed.** Who loses one of them, for example costs or sales, can no longer open, change,
+  copy or export that list, nor its earlier versions. The page says how many lists are closed and why. With the right they open again.
+- Copying from the platform and exports are written in the log of actions.
+
 ## Keys and private data
 
 - Keys of sources are sealed (AES-256-GCM) with `SECRETS_KEY`, are never shown again, and must be typed again when the address of the

@@ -14,8 +14,8 @@ export async function makeApp(logger: ("error" | "warn")[] | false = ["error", "
   app.use((req: express.Request, res: express.Response, next: express.NextFunction) => { if (/%00|\0/.test(req.url)) res.status(400).json({ statusCode: 400, message: "This address holds a character that can't be used." }); else next() })
   // A signature stands for the very bytes that came, so a call from another system is read here, before anything else reads it.
   app.use("/hooks", express.raw({ type: () => true, limit: "1mb", inflate: false }))
-  // An uploaded file is read by its own address, and only once it is known who sends it.
-  app.useBodyParser("json", { limit: "1mb", type: (req) => !(req as express.Request).url.startsWith("/uploads?") && /json/i.test(req.headers["content-type"] ?? "") })
+  // An uploaded file, and a large change to a working list, are read by their own address, and only once it is known who sends them.
+  app.useBodyParser("json", { limit: "1mb", type: (req) => !/^\/uploads\?|^\/workbench\/lists\/\d+\/save$/.test((req as express.Request).url) && /json/i.test(req.headers["content-type"] ?? "") })
   app.use((_: express.Request, res: express.Response, next: express.NextFunction) => { res.setHeader("cache-control", "private, no-store"); res.setHeader("x-content-type-options", "nosniff"); next() })
   return app
 }

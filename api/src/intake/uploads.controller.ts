@@ -112,8 +112,9 @@ export class UploadsController {
     return { run }
   }
 }
-async function bodyOf(request: Request): Promise<Buffer> {
-  const large = () => refuse("The file is too large. The limit is 50 MB.", 413), parts: Buffer[] = []; let size = 0
+/** The whole body, read by hand up to 50 MB: only after it is known who sends it. */
+export async function bodyOf(request: Request, words = "The file is too large. The limit is 50 MB."): Promise<Buffer> {
+  const large = () => refuse(words, 413), parts: Buffer[] = []; let size = 0
   if (Number(request.headers["content-length"]) > MOST_BYTES) large()
   for await (const part of request as AsyncIterable<Buffer>) { size += part.length; if (size <= MOST_BYTES) parts.push(part); else { parts.length = 0; if (size > 4 * MOST_BYTES) large() } }
   // Read to its end first: whoever is still sending can't hear an answer.

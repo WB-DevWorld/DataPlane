@@ -29,7 +29,7 @@ const Pairs = LookShape.extend({ ...paged, product: id.optional() }), Ranked = L
 const Ads = LookShape.extend({ ...paged, sort: z.enum(AD_SORTS as [string, ...string[]]).optional(), platform: z.string().max(100).optional() }), Listings = LookShape.extend({ ...paged, show: z.enum(LISTING_SHOW).optional() })
 
 /** Every table a person can page through or download: one function for both, so a download can't show more than the screen. */
-const TABLES: Record<string, { needs: Right[]; shape: z.ZodType<Asked & { page: number; size: number }>; rows(tx: Tx, l: Look, a: never, me: Person): Promise<{ whole: number; rows: Record<string, unknown>[] }> }> = {
+export const TABLES: Record<string, { needs: Right[]; shape: z.ZodType<Asked & { page: number; size: number }>; rows(tx: Tx, l: Look, a: never, me: Person): Promise<{ whole: number; rows: Record<string, unknown>[] }> }> = {
   products: { needs: ["products.see"], shape: Products as never, rows: (tx, l, a, me) => products(tx, l, a, me) },
   orders: { needs: ["orders.see"], shape: Orders as never, rows: (tx, l, a: z.output<typeof Orders>, me) => orders(tx, l, { ...a, all: a.all === "yes" }, me.rights.has("staff.see")) },
   "search-pages": { needs: ["search.see"], shape: Search as never, rows: (tx, l, a) => pages(tx, l, a) },
@@ -39,7 +39,7 @@ const TABLES: Record<string, { needs: Right[]; shape: z.ZodType<Asked & { page: 
   listings: { needs: ["search.see"], shape: Listings as never, rows: (tx, _, a) => listings(tx, a) },
   ranking: { needs: ["products.see"], shape: Ranked as never, rows: (tx, l, a) => ranking(tx, l, a) },
 }
-const MOST_ROWS = 50_000
+export const MOST_ROWS = 50_000
 
 @Controller()
 export class InsightController {
