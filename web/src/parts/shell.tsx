@@ -51,7 +51,7 @@ function Door({ v, fault }: { v: Visitor; fault?: string | undefined }) {
   if (v.practice) return <div className="card mt-4 p-4"><p className="mb-3">Practice on this computer: choose who you want to be.</p><div className="grid gap-2">{v.practice.map((r) => <a key={r.id} className="btn justify-start" href={`/auth/sign-in?as=${r.id}`}>{r.name}</a>)}</div></div>
   if (v.state === "unavailable") return <Note tone="warn">We can&apos;t check your sign-in at the moment. Please try again in a minute.</Note>
   if (v.state === "unknown") return <div className="card mt-4 space-y-3 p-4"><p>Hello{v.name ? ` ${v.name}` : ""}. You are signed in, but nobody has given you a role here yet.</p><p>Send this number to your administrator:</p><code className="block rounded bg-quiet p-2 break-all select-all">{v.id}</code><SignOut /></div>
-  return <div className="mt-4"><p className="mb-4 text-soft">Sales, products and search in one place. For staff only.</p><a className="btn btn-main w-full" href="/auth/sign-in">Sign in with AccessLobby</a></div>
+  return <div className="mt-4"><p className="mb-4 text-soft">Sales, products and search in one place. For staff only.</p><a className="btn btn-main w-full" href={`/auth/sign-in?returnTo=${encodeURIComponent(location.pathname + location.search)}`}>Sign in with AccessLobby</a></div>
 }
 const SignOut = () => <form method="post" action="/auth/sign-out" onSubmit={() => signedOut()}><button className="btn w-full justify-start"><LogOut aria-hidden className="size-4" /> Sign out</button></form>
 const LOOKS = { light: ["Light", Sun], dark: ["Dark", Moon], system: ["System", Monitor] } as const

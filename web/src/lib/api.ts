@@ -10,6 +10,10 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 export const send = <T = { ok: true }>(path: string, body?: unknown, method = "POST") => call<T>(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })
 
+let leaving = false
+/** Several questions are refused at once when a sign-in ends; one new start is enough. */
+const reload = () => { if (!leaving) { leaving = true; location.reload() } }
+
 /** Asks the server. While filters change, the old figures stay, marked as being renewed, so the page doesn't jump. A late answer to an old question is thrown away. */
 export function useGet<T>(path: string | null) {
   const [state, set] = useState<{ data: T | null; fault: Fault | null; busy: boolean; path: string | null }>({ data: null, fault: null, busy: Boolean(path), path: null }), [turn, again] = useState(0), last = useRef(path)
@@ -18,7 +22,7 @@ export function useGet<T>(path: string | null) {
     const stop = new AbortController()
     set((s) => ({ ...s, busy: true }))
     call<T>(path, { signal: stop.signal }).then((data) => { if (!stop.signal.aborted) set({ data, fault: null, busy: false, path }) },
-      (fault: Fault) => { if (stop.signal.aborted) return; if (fault.status === 401) location.reload(); set((s) => ({ ...s, data: last.current === path && fault.status === 0 ? s.data : null, fault, busy: false, path })) })
+      (fault: Fault) => { if (stop.signal.aborted) return; if (fault.status === 401) reload(); set((s) => ({ ...s, data: last.current === path && fault.status === 0 ? s.data : null, fault, busy: false, path })) })
     last.current = path
     return () => stop.abort()
   }, [path, turn])
