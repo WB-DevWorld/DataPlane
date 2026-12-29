@@ -12,7 +12,7 @@ services:
     mem_limit: 1g
     logging: *logs
   api:
-    image: ghcr.io/wb-devworld/dataplane-api@sha256:847cff68ea708aec4af361170b3fbc01ff27e769e86ef9a68476b37a406f2da1
+    image: ghcr.io/wb-devworld/dataplane-api@sha256:088a951e315ee2327cc0f89bf74a37e666868d018220e2df74e11a9d5dce5a50
     restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
     environment:
@@ -40,7 +40,7 @@ services:
     mem_limit: 1536m
     logging: *logs
   data-platform-web:
-    image: ghcr.io/wb-devworld/dataplane-web@sha256:245dacda773d90b36e372d74aa42f2586b5b29b7aa4b79a8abdde21073424b46
+    image: ghcr.io/wb-devworld/dataplane-web@sha256:57ef405045cc989e42eacea6b35ad2ac5364d7bd6c0e47adf46e2b039616d7f9
     restart: unless-stopped
     depends_on: { api: { condition: service_healthy } }
     environment: { API_URL: "http://data-platform-api:4100" }
