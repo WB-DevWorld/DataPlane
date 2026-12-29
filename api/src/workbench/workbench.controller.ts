@@ -29,6 +29,8 @@ const Export = z.strictObject({ as: z.enum(["csv", "xlsx"]), rows: z.array(row).
 const keyOf = (x: string) => createHash("sha256").update(x).digest("base64url").slice(0, 16)
 const inWords = <T>(work: Promise<T>) => work.catch((e: unknown) => { if (e instanceof Trouble) refuse(e.message); throw e })
 
+/** From how many bytes on a change waits for its turn. */
+const LARGE_SAVE = 2_000_000
 /**
  * The Data Workbench: working copies of data, one person's own. Data comes in from the screens' own functions and from
  * files, and leaves only as a download. Nothing here writes outside the schema `bench`, and PostgreSQL would refuse it.
@@ -42,6 +44,16 @@ export class WorkbenchController {
     if (this.busy) refuse("Another file is being read or made at this moment. Try again in a minute.", 429)
     this.busy = true
     try { return await work() } finally { this.busy = false }
+  }
+
+  private heavy = false
+  /**
+   * Large changes one at a time, for the same reason. The screen sends again what had to wait. Counted as it comes, because
+   * the dashboard passes a body on without saying its length.
+   */
+  private async inTurn<T>(work: (room: (size: number) => boolean) => Promise<T>): Promise<T> {
+    let mine = false
+    try { return await work((size) => { if (mine || size <= LARGE_SAVE) return true; if (this.heavy) return false; return mine = this.heavy = true }) } finally { if (mine) this.heavy = false }
   }
 
   // Lists -------------------------------------------------------------------------------------------------------------
@@ -59,9 +71,11 @@ export class WorkbenchController {
   @Get("lists/:id") open(@Me() me: Person, @Param("id", ParseIntPipe) id: number) { return this.db.bench(me, (tx) => open(tx, id)) }
   /** The body is read by hand: undoing a large deletion can send thousands of rows. */
   @Post("lists/:id/save") async save(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Req() request: Request) {
+    return this.inTurn(async (room) => {
     let given: unknown
-    try { given = JSON.parse((await bodyOf(request, "This change is too large to save at once.")).toString()) } catch (e) { if (e instanceof SyntaxError) refuse("Not what belongs here: the whole"); throw e }
+    try { given = JSON.parse((await bodyOf(request, "This change is too large to save at once.", room)).toString()) } catch (e) { if (e instanceof SyntaxError) refuse("Not what belongs here: the whole"); throw e }
     return this.db.bench(me, (tx) => save(tx, id, changeFrom(given)))
+    })
   }
   @Post("lists/:id/name") async rename(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Body(new Shape(Name)) g: z.output<typeof Name>) { await this.db.bench(me, async (tx) => { await listOf(tx, id); await tx.query("update bench.lists set name = $2 where id = $1", [id, nameOf(g.name)]) }); return { ok: true } }
   @Post("lists/:id/copy") async copy(@Me() me: Person, @Param("id", ParseIntPipe) id: number, @Body(new Shape(Name)) g: z.output<typeof Name>) { return { id: await this.db.bench(me, (tx) => copy(tx, id, me.id, g.name)) } }
