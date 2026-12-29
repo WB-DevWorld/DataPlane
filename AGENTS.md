@@ -6,3 +6,4 @@
 4. Never change a migration that has run on a server. Write the next one.
 5. A new kind of source: [docs/CONNECTORS.md](docs/CONNECTORS.md).
 6. GitHub Actions: only `staging.yml`, started by hand. Nothing that runs by itself, because the account's queue is shared.
+7. The Data Workbench only takes data in. Its lists stay in the schema `bench`, reached with `Database.bench` and only from `api/src/workbench`. Nothing outside reads them, and `data_bench` never gets a right outside `bench`.

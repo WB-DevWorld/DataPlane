@@ -19,6 +19,9 @@ const WHO: Record<string, Role[] | "everybody"> = {
   "GET /sources/runs/:id/refused": KEEP, "GET /sources/:id": KEEP, "POST /sources": KEEP, "PATCH /sources/:id": KEEP, "POST /sources/:id/disconnect": KEEP, "POST /sources/:id/webhook": KEEP, "DELETE /sources/:id/webhook": KEEP,
   "POST /sources/:id/test": KEEP, "PATCH /sources/:id/:set": KEEP, "POST /sources/:id/:set/fetch": KEEP,
   "GET /uploads/records": KEEP, "POST /uploads": KEEP, "POST /uploads/package": KEEP, "GET /uploads/:id/columns": KEEP, "POST /uploads/:id/check": KEEP, "POST /uploads/:id/store": KEEP,
+  "GET /workbench/lists": LOAD, "POST /workbench/lists": LOAD, "GET /workbench/lists/:id": LOAD, "DELETE /workbench/lists/:id": LOAD, "POST /workbench/lists/:id/save": LOAD, "POST /workbench/lists/:id/name": LOAD, "POST /workbench/lists/:id/copy": LOAD, "POST /workbench/lists/:id/back": LOAD, "POST /workbench/lists/:id/send": LOAD, "POST /workbench/lists/:id/export": LOAD,
+  "GET /workbench/lists/:id/versions": LOAD, "POST /workbench/lists/:id/versions": LOAD, "POST /workbench/lists/:id/versions/:version/restore": LOAD, "DELETE /workbench/lists/:id/versions/:version": LOAD,
+  "GET /workbench/offers": LOAD, "POST /workbench/offers/:offer/look": LOAD, "POST /workbench/bring": LOAD, "POST /workbench/files": LOAD, "POST /workbench/files/:id/bring": LOAD,
 }
 const TABLES: Record<string, Role[]> = { products: ALL, orders: ORDERS, "search-pages": ALL, "search-words": ALL, together: UNITS, ranking: ALL, ads: ALL, listings: ALL }
 /** What must stand nowhere in any answer to this role. */

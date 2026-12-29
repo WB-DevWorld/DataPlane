@@ -15,6 +15,7 @@ keys, also not in tests, commit messages or pull requests. See [AGENTS.md](AGENT
 | `compose.yaml`, `Dockerfile`, `deploy/` | Everything to run it on a server. |
 
 **Guides:** [who may see what](docs/SECURITY.md) · [connecting sources](docs/CONNECTORS.md) · [first filling](docs/FIRST-FILLING.md) · [data quality](docs/DATA-QUALITY.md) ·
+[the Data Workbench](docs/WORKBENCH.md) ·
 [hosting, backups and going back](docs/HOSTING.md)
 
 ## Try it on your own computer
@@ -52,5 +53,5 @@ where each test file makes a database of its own and removes it. All samples in 
 One of them walks the whole way in through a pretend AccessLobby.
 
 `cd web && pnpm typecheck && pnpm test` checks the words and numbers on the screens. `web/tests/walk.mjs` goes through the running
-dashboard in a real browser (`BASE=http://localhost:3000`, on an empty database). `api/tests/load/fill.sql` fills a database with a
+dashboard in a real browser (`BASE=http://localhost:3000`, on an empty database), and `web/tests/bench.mjs` through the Data Workbench. `api/tests/load/fill.sql` fills a database with a
 million made-up order lines, to see how fast the answers stay.

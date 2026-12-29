@@ -36,6 +36,15 @@ export class Database implements OnApplicationShutdown {
     })
   }
 
+  /** For the Data Workbench: reads and writes this person's working copies, and nothing else in the whole database. See migrations/005-workbench.sql. */
+  bench<T>(person: { id: string; rights: ReadonlySet<string> }, work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.whole(async (client) => {
+      await client.query("set local role data_bench")
+      await client.query("select set_config('data.person', $1, true), set_config('data.rights', $2, true), set_config('statement_timeout', '60000', true)", [person.id, [...person.rights].join(",")])
+      return work({ query: async (sql, values) => (await client.query(sql, values)).rows as never })
+    })
+  }
+
   /** All of `work` or nothing. */
   async whole<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect()

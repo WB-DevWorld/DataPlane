@@ -11,9 +11,10 @@ import { HooksController } from "./intake/hooks.controller.js"
 import { Runner } from "./intake/runner.js"
 import { SourcesController } from "./intake/sources.controller.js"
 import { UploadsController } from "./intake/uploads.controller.js"
+import { WORKBENCH } from "./workbench/index.js"
 
 @Module({
-  controllers: [SignInController, PeopleController, UploadsController, SourcesController, HooksController, ...INSIGHT],
+  controllers: [SignInController, PeopleController, UploadsController, SourcesController, HooksController, ...INSIGHT, ...WORKBENCH],
   providers: [Database, Sessions, Actions, Runner, { provide: APP_GUARD, useClass: Guard }],
 })
 export class AppModule {}

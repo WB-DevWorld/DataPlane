@@ -1,6 +1,7 @@
 "use client"
 import { type ColumnDef, columnVisibilityFeature, tableFeatures, useTable } from "@tanstack/react-table"
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Download, Search } from "lucide-react"
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Download, Search, TableProperties } from "lucide-react"
+import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { type Answer, useGet } from "@/lib/api"
@@ -33,6 +34,7 @@ export function Table({ name, columns, sorted, find = "Search", extra = {}, abov
       <p className="mr-auto text-soft" role="status">{got.data ? `${count(whole)} ${whole === 1 ? "row" : "rows"}` : ""}</p>
       <div className="relative"><button className="btn" aria-expanded={choosing} onClick={() => choose(!choosing)}><Columns3 aria-hidden className="size-4" /><span className="max-sm:sr-only">Columns</span></button>
         {choosing && <div className="absolute right-0 z-20 mt-1 max-h-80 w-56 overflow-auto rounded-md border border-line bg-card p-2 shadow-lg" onKeyDown={(e) => e.key === "Escape" && choose(false)}>{shown.map((c) => <label key={c.id} className="flex items-center gap-2 rounded px-2 py-1 hover:bg-quiet"><input type="checkbox" checked={columnVisibility[c.id] !== false} onChange={() => toggle(c.id)} />{c.name}</label>)}</div>}</div>
+      {me.rights.includes("workbench.use") && <Link className="btn" title="Copy these rows into the Data Workbench, to clean, sort and change them there" href={`/workbench?bring=${name}&${changed(asked, {})}`}><TableProperties aria-hidden className="size-4" /><span className="max-sm:sr-only">To the Workbench</span></Link>}
       {me.rights.includes("download") && (["csv", "xlsx"] as const).map((as) => <a key={as} className="btn" href={`/api/download/${name}?${changed(asked, { as })}`} download><Download aria-hidden className="size-4" />{as === "csv" ? "CSV" : "Excel"}</a>)}
     </div>
     {got.data && above?.(got.data.data, currency)}
