@@ -1,0 +1,55 @@
+name: Release to production
+# By hand only, and only after the owner's yes to this release. It builds nothing: it takes the very images that staging got
+# for this commit, and moves the branch deploy-production, which the live server follows. Nothing changes on that server
+# until somebody presses "Deploy" there. Going back is running this again with an older commit.
+on:
+  workflow_dispatch:
+    inputs:
+      commit: { description: "The full commit, released to staging and looked at there", type: string, required: true }
+      approved: { description: "The owner said yes to this release", type: boolean, default: false }
+      open: { description: "Reachable from outside. Not before the sign-in of the live address is registered", type: boolean, default: false }
+permissions: { contents: read }
+concurrency: { group: production, cancel-in-progress: false }
+env:
+  COMMIT: ${{ inputs.commit }}
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && inputs.approved
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions: { contents: write, packages: read }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Only a commit of main that staging got
+        id: images
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$COMMIT" origin/main || { echo "Give a full commit of main."; exit 1; }
+          release=$(git log origin/deploy-staging --format='%H %s' | awk -v c="$COMMIT" '$2 == "Release" && $3 == c { print $1; exit }')
+          [ -n "$release" ] || { echo "Staging never got this commit."; exit 1; }
+          git show "$release:compose.yml" > staging.yml
+          for part in api web; do
+            image=$(grep -oE "ghcr\.io/wb-devworld/dataplane-$part@sha256:[0-9a-f]{64}" staging.yml | sort -u)
+            [ "$(wc -l <<< "$image")" = 1 ] && [ -n "$image" ] || { echo "No single image for $part."; exit 1; }
+            echo "$part=$image" >> "$GITHUB_OUTPUT"
+          done
+          git checkout -q "$COMMIT"
+      - name: The images are those of this commit, and run
+        env: { API_IMAGE: "${{ steps.images.outputs.api }}", WEB_IMAGE: "${{ steps.images.outputs.web }}" }
+        run: |
+          export ORIGIN=https://data.example.com ACCESSLOBBY_ISSUER=https://sign-in.example.com ACCESSLOBBY_API=https://sign-in.example.com ACCESSLOBBY_CLIENT_ID=example
+          export DB_ADMIN_PASSWORD=$(openssl rand -hex 32) DB_PASSWORD=$(openssl rand -hex 32) COOKIE_SECRET=$(openssl rand -hex 32) SECRETS_KEY=$(openssl rand -base64 32)
+          docker compose up -d --no-build --quiet-pull --wait --wait-timeout 180 || { docker compose logs --tail 60; exit 1; }
+          curl -fsS http://127.0.0.1:3000/healthz | tee /dev/stderr | grep -q "$COMMIT"
+          docker compose down -v
+      - name: Move the branch that the live server follows
+        env: { API_IMAGE: "${{ steps.images.outputs.api }}", WEB_IMAGE: "${{ steps.images.outputs.web }}" }
+        run: |
+          node deploy/for-dokploy.mjs "$API_IMAGE" "$WEB_IMAGE" ${{ inputs.open && 'open' || 'closed' }} production > /tmp/compose.yml
+          grep -q "COPIES_NAME: production/" /tmp/compose.yml
+          tree=$(printf '100644 blob %s\tcompose.yml\n' "$(git hash-object -w /tmp/compose.yml)" | git mktree)
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          before=$(git ls-remote origin refs/heads/deploy-production | cut -f1)
+          [ -z "$before" ] || git fetch -q origin "$before"
+          git push -q origin "$(git commit-tree "$tree" ${before:+-p "$before"} -m "Release $COMMIT"):refs/heads/deploy-production"

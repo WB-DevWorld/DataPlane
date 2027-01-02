@@ -58,6 +58,10 @@ jobs:
           echo "api=$(docker image inspect --format '{{index .RepoDigests 0}}' "$API:$COMMIT")" >> "$GITHUB_OUTPUT"
           echo "web=$(docker image inspect --format '{{index .RepoDigests 0}}' "$WEB:$COMMIT")" >> "$GITHUB_OUTPUT"
           docker logout ghcr.io
+      - name: Lose the server, and bring everything back from a copy elsewhere
+        run: |
+          node deploy/for-dokploy.mjs "${{ steps.images.outputs.api }}" "${{ steps.images.outputs.web }}" closed > /tmp/closed.yml
+          bash deploy/try-copies.sh /tmp/closed.yml
       - name: Move the branch that the server follows
         run: |
           file=$(node deploy/for-dokploy.mjs "${{ steps.images.outputs.api }}" "${{ steps.images.outputs.web }}" ${{ inputs.open && 'open' || '' }} | git hash-object -w --stdin)

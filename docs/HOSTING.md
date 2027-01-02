@@ -56,6 +56,15 @@ Compose service: this repository, that branch, `./compose.yml`, the settings of 
 - It has no public address until the workflow is run with `open`; then `HOST_NAME` (the name alone, without `https://`) is needed too.
 - Its two networks have fixed ranges. Others on that server must leave them free; `INSIDE_RANGE` and `OUT_RANGE` change them.
 
+## Production
+
+The workflow "Release to production" is started by hand, after the owner's yes to that release. It builds nothing: it takes the images
+that staging got for the same commit, tries them on an empty database and writes `compose.yml` to the branch `deploy-production`.
+The live server changes only when somebody presses "Deploy" there, so leave Autodeploy off. Without `open` the address doesn't answer yet.
+
+It is a second Compose service in Dokploy, on a server of its own, with its own sign-in registration and with new values for
+every password and key. Take none of staging's. Before the first release follow "Before the first start" above.
+
 ## A new version, and going back
 
 `docker compose run --rm backup once`, then start the new version as above. The database is brought up to date before the
@@ -65,9 +74,8 @@ database, restore the copy too.
 ## Backups
 
 One copy a day is kept for 14 days (`KEEP_DAYS`), and each is read back before it replaces an older one. Making one by hand
-replaces today's. They lie on the same server, so a lost server loses them as well: **also bring them to another place**,
-with the server's own backup service or a nightly copy of the volume `backups`. They hold the business's sales, so that
-place must be private and encrypted.
+replaces today's. They lie on the same server, so a lost server loses them as well. That is what the
+next part is for.
 
 ### Restoring
 
@@ -85,6 +93,38 @@ docker compose up -d
 
 `data_before` stays until somebody has looked at the result and drops it. Practise this every few months: a backup that nobody
 ever restored is a hope.
+
+## Copies elsewhere
+
+The service `elsewhere` sends locked copies to a bucket with another provider than the server's. **It is off until the
+owner has said yes and `COMPOSE_PROFILES=elsewhere` is set; no copy goes anywhere today.** The program comes, as a finished image, from
+the repository Complicated-Storefront, whose `docs/operations/RECOVERY.md` describes it, the bucket and its keys in full. In short:
+
+- Every hour it looks whether anything changed, and then sends the database, its roles and the settings typed on the server.
+- They are locked ([age](https://age-encryption.org)) before they leave, for the public keys in `COPIES_TO`. The private key stays with the owner.
+  **Without it nobody can open a copy.**
+- The server's key may only write: it can't look into the bucket, read or delete. Old copies go by the bucket's own rules.
+- The first copy of a day is restored in the container first, and every row counted. That needs room on the disk, at most `COPIES_SPACE` MB.
+- It is "unhealthy" after an hour without a good copy, and its log says `copy_failed` with the reason.
+
+To switch it on, type the settings at the end of `.env.example`, deploy, and wait for `copy_sent` with `"proven":true` in the log. Then
+bring that copy back once on another machine, as below.
+
+### The whole server is gone
+
+On the new server, with Docker, in an empty folder: `compose.yml` from the branch the lost server followed, `deploy/bring-back.sh`, `key.txt`
+with the private key, and `bucket.env` with `COPIES_ENDPOINT`, `COPIES_BUCKET`, `COPIES_REGION` and a key that may **read** (`COPIES_KEY_ID`, `COPIES_KEY`).
+
+```sh
+bash bring-back.sh production/data-platform newest compose.yml <project>     # or a time such as 20270118T0915, in UTC
+```
+
+The project is the name Dokploy shows for the service, so that its next "Deploy" finds the same database. The script counts every row
+against the copy, starts everything and refuses a database that holds something. Then type `settings.env` into the settings page
+together with the `COPIES_` settings, lead the address to the new server, and remove `key.txt`, `bucket.env`, `settings.env` and the folder `copy`.
+
+Every release to staging practises this on throwaway containers (`deploy/try-copies.sh`): the newest row, the rights in the database and the
+settings must be back. Not tried yet: a real provider and a real server.
 
 ## Watching
 
