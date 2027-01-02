@@ -3,7 +3,7 @@ x-logs: &logs { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 services:
   db:
     image: postgres:18-bookworm
-    restart: unless-stopped
+    restart: always
     environment: { POSTGRES_PASSWORD: "${DB_ADMIN_PASSWORD:?missing}", APP_PASSWORD: "${DB_PASSWORD:?missing}" }
     volumes: ["db:/var/lib/postgresql"]
     configs: [{ source: login, target: /docker-entrypoint-initdb.d/login.sh, mode: 0444 }]
@@ -12,8 +12,8 @@ services:
     mem_limit: 1g
     logging: *logs
   api:
-    image: ghcr.io/wb-devworld/dataplane-api@sha256:11ca5524816d4374a3d2f3ee8ea16a99f985c46d74109436cc61ae9120add216
-    restart: unless-stopped
+    image: ghcr.io/wb-devworld/dataplane-api@sha256:a77e0944c56062984e3abf2244571d5add852a760cf31fce659003909f1d02ab
+    restart: always
     depends_on: { db: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://data:${DB_PASSWORD}@db:5432/data
@@ -40,8 +40,8 @@ services:
     mem_limit: 1536m
     logging: *logs
   data-platform-web:
-    image: ghcr.io/wb-devworld/dataplane-web@sha256:ce707a90d215ef12d80dc67536b47b6f1a740dc9d9e7bf6d979d2a7c0cca3067
-    restart: unless-stopped
+    image: ghcr.io/wb-devworld/dataplane-web@sha256:ae92c79d626373272862bcc6c71bce3cd38a96144e16143fffb82983d973c8a7
+    restart: always
     depends_on: { api: { condition: service_healthy } }
     environment: { API_URL: "http://data-platform-api:4100" }
     networks: [inside, out, dokploy-network]
@@ -60,7 +60,7 @@ services:
   # The copies lie on the same server. Bring them to another place too: see docs/HOSTING.md.
   backup:
     image: postgres:18-bookworm
-    restart: unless-stopped
+    restart: always
     depends_on: { db: { condition: service_healthy } }
     environment: { PGPASSWORD: "${DB_ADMIN_PASSWORD}", KEEP_DAYS: "${KEEP_DAYS:-14}" }
     volumes: ["backups:/backups"]
@@ -70,6 +70,54 @@ services:
     # Healthy while the newest copy is less than 25 hours old
     healthcheck: { test: ["CMD-SHELL", "find /backups -name 'data-*.dump' -mmin -1500 | grep -q ."], interval: 60s, timeout: 5s, retries: 3, start_period: 60s, start_interval: 3s }
     mem_limit: 256m
+    logging: *logs
+  # Locked copies with another provider, for the day this server is lost: see docs/HOSTING.md, "Copies elsewhere".
+  # Not there unless COMPOSE_PROFILES is "elsewhere". Nothing waits for it. The image comes from the repository Complicated-Storefront.
+  elsewhere:
+    profiles: [elsewhere]
+    image: ghcr.io/wb-devworld/complicated-storefront@sha256:8b65bdc6857e5dfd6d782fccbebbf38618daf9b906ef05c9131d0ebab80b6bef
+    restart: always
+    init: true
+    environment:
+      DATABASES: data
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: ${DB_ADMIN_PASSWORD}
+      COPIES_NAME: staging/data-platform
+      # Public keys that the copies are locked for, and a bucket's key that may only write
+      COPIES_TO: ${COPIES_TO:-}
+      COPIES_ENDPOINT: ${COPIES_ENDPOINT:-}
+      COPIES_BUCKET: ${COPIES_BUCKET:-}
+      COPIES_REGION: ${COPIES_REGION:-}
+      COPIES_KEY_ID: ${COPIES_KEY_ID:-}
+      COPIES_KEY: ${COPIES_KEY:-}
+      COPIES_PING: ${COPIES_PING:-}
+      COPIES_MINUTES: ${COPIES_MINUTES:-60}
+      COPIES_SPACE: ${COPIES_SPACE:-4000}
+      # Every setting of this file, so that a new server has them all. deploy/for-dokploy.mjs stops when one is missing.
+      KEEP_DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:-}
+      KEEP_DB_PASSWORD: ${DB_PASSWORD:-}
+      KEEP_ORIGIN: ${ORIGIN:-}
+      KEEP_SECRETS_KEY: ${SECRETS_KEY:-}
+      KEEP_COOKIE_SECRET: ${COOKIE_SECRET:-}
+      KEEP_ACCESSLOBBY_ISSUER: ${ACCESSLOBBY_ISSUER:-}
+      KEEP_ACCESSLOBBY_API: ${ACCESSLOBBY_API:-}
+      KEEP_ACCESSLOBBY_CLIENT_ID: ${ACCESSLOBBY_CLIENT_ID:-}
+      KEEP_ACCESSLOBBY_PRIVATE_KEY: ${ACCESSLOBBY_PRIVATE_KEY:-}
+      KEEP_FIRST_ADMIN_ID: ${FIRST_ADMIN_ID:-}
+      KEEP_INNER_HOSTS: ${INNER_HOSTS:-}
+      KEEP_OWN_NAMES: ${OWN_NAMES:-}
+      KEEP_USUAL_MARKUP: ${USUAL_MARKUP:-}
+      KEEP_NOT_GOODS: ${NOT_GOODS:-}
+      KEEP_KEEP_DAYS: ${KEEP_DAYS:-}
+      KEEP_HOST_NAME: ${HOST_NAME:-}
+      KEEP_INSIDE_RANGE: ${INSIDE_RANGE:-}
+      KEEP_OUT_RANGE: ${OUT_RANGE:-}
+    networks: [inside, out]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
     logging: *logs
 volumes: { db: {}, backups: {} }
 networks:
